@@ -17,10 +17,10 @@ public class InfoNode implements Node{
         switch(type){
 
             case "budget":
-                return e.state.budget;
+                return e.state.getBudget();
 
             case "opponent":
-                return e.state.opponentDist;
+                return e.state.getOpponentDist();
 
             case "nearby":
                 return e.state.nearby(dir);
