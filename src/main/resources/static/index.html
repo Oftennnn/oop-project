@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>KOMBAT MINION</title>
+
+    <style>
+
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+        body{
+            margin:0;
+            font-family:'Orbitron',sans-serif;
+            text-align:center;
+            background:linear-gradient(180deg,#0f172a,#020617);
+            color:white;
+        }
+
+        body::before{
+            content:"";
+            position:fixed;
+            inset:0;
+            background-image:
+                    radial-gradient(circle at 20% 20%,rgba(255,255,255,0.1),transparent),
+                    radial-gradient(circle at 80% 80%,rgba(255,255,255,0.1),transparent);
+            z-index:-1;
+        }
+
+        .screen{
+            display:none;
+            min-height:100vh;
+            padding:40px;
+        }
+
+        .active{
+            display:block;
+        }
+
+        h1{
+            font-size:48px;
+            letter-spacing:3px;
+            margin-bottom:20px;
+        }
+
+        h2{
+            color:#cbd5f5;
+        }
+
+        button{
+            padding:12px 22px;
+            margin:10px;
+            font-size:15px;
+            border-radius:10px;
+            border:none;
+            background:linear-gradient(145deg,#6366f1,#4f46e5);
+            color:white;
+            cursor:pointer;
+            transition:0.25s;
+            box-shadow:0 6px 15px rgba(0,0,0,0.5);
+        }
+
+        button:hover{
+            transform:translateY(-3px);
+            box-shadow:0 8px 20px rgba(0,0,0,0.7);
+        }
+
+        button:active{
+            transform:scale(0.95);
+        }
+
+        input,select{
+            padding:8px;
+            border-radius:6px;
+            border:none;
+            margin:5px;
+        }
+
+        .card{
+            background:rgba(255,255,255,0.05);
+            border:1px solid rgba(255,255,255,0.1);
+            padding:15px;
+            margin:15px auto;
+            width:280px;
+            border-radius:10px;
+            backdrop-filter:blur(6px);
+        }
+
+        .board{
+            position:relative;
+            width:520px;
+            height:520px;
+
+            margin:40px auto;
+
+            background:rgba(0,0,0,0.4);
+            padding:40px;
+            border-radius:12px;
+
+            box-shadow:0 0 30px rgba(0,0,0,0.7);
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+        }
+
+        .hex{
+            width:60px;
+            height:60px;
+            position:absolute;
+            clip-path:polygon(
+                    50% 0%,93% 25%,93% 75%,
+                    50% 100%,7% 75%,7% 25%
+            );
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            font-size:12px;
+            font-weight:bold;
+            cursor:pointer;
+            transition:0.2s;
+            background:#94a3b8;
+        }
+
+        .hex:hover{
+            transform:scale(1.1);
+        }
+
+        .hex.green-zone{
+            background:#22c55e;
+        }
+
+        .hex.red-zone{
+            background:#ef4444;
+        }
+
+        .hex.selected{
+            outline:3px solid yellow;
+        }
+
+        .hex.p1{
+            background:#16a34a;
+            color:white;
+            animation:glowGreen 1s infinite alternate;
+        }
+
+        .hex.p2{
+            background:#dc2626;
+            color:white;
+            animation:glowRed 1s infinite alternate;
+        }
+
+        @keyframes glowGreen{
+            from{box-shadow:0 0 5px #22c55e;}
+            to{box-shadow:0 0 15px #22c55e;}
+        }
+
+        @keyframes glowRed{
+            from{box-shadow:0 0 5px #ef4444;}
+            to{box-shadow:0 0 15px #ef4444;}
+        }
+
+        .hud{
+            margin-top:20px;
+            padding:20px;
+            border-radius:10px;
+            background:rgba(0,0,0,0.6);
+            display:inline-block;
+            box-shadow:0 0 20px rgba(0,0,0,0.6);
+        }
+
+        .controls{
+            display:flex;
+            gap:15px;
+            justify-content:center;
+            flex-wrap:wrap;
+            margin-top:10px;
+        }
+
+    </style>
+</head>
+
+<body>
+
+<!-- START -->
+<div id="startScreen" class="screen active">
+    <h1>KOMBAT MINION</h1>
+    <button onclick="showScreen('modeScreen')">Start Game</button>
+</div>
+
+<!-- MODE -->
+<div id="modeScreen" class="screen">
+    <h1>Game Mode</h1>
+
+    <button onclick="goSetup()">Player vs Player</button>
+    <button onclick="goSetup()">Player vs Bot</button>
+    <button onclick="goSetup()">Bot vs Bot</button>
+
+    <br>
+
+    <button onclick="showScreen('startScreen')">Back</button>
+</div>
+
+<!-- SETUP -->
+<div id="setupScreen" class="screen">
+
+    <h1>Game Setup</h1>
+
+    Number of Minion Types:
+
+    <select id="typeCount" onchange="renderMinionForms()">
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5" selected>5</option>
+    </select>
+
+    <div id="minionForms"></div>
+
+    <br>
+
+    <button onclick="startGame()">START MATCH</button>
+
+    <button onclick="showScreen('modeScreen')">Back</button>
+
+</div>
+
+<!-- GAME -->
+<div id="gameScreen" class="screen">
+
+    <h1>KOMBAT MINION</h1>
+
+    <div id="board" class="board"></div>
+
+    <div class="hud">
+
+        Turn : <span id="turn">1</span><br>
+        Player : <span id="player">1</span><br>
+        Budget : <span id="budget">1000</span>
+
+        <div class="controls">
+
+            <button onclick="toggleBuyMode()" id="buyHexBtn">
+                Buy Hex (50)
+            </button>
+
+            <button onclick="spawnMinion()">
+                Spawn Minion (100)
+            </button>
+
+            <button onclick="endTurn()">
+                End Turn
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+
+    let currentPlayer=1;
+    let selectedHex=null;
+    let turn=1;
+    let budgets={1:1000,2:1000};
+
+    const spawnCost=100;
+    const hexCost=50;
+
+    let buyMode=false;
+
+    function showScreen(id){
+        document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function goSetup(){
+        showScreen('setupScreen');
+        renderMinionForms();
+    }
+
+    function renderMinionForms(){
+
+        const count=parseInt(document.getElementById("typeCount").value);
+
+        const container=document.getElementById("minionForms");
+
+        container.innerHTML="";
+
+        for(let i=1;i<=count;i++){
+
+            container.innerHTML+=`
+<div class="card">
+
+<h3>Minion Type ${i}</h3>
+
+Name:
+<input type="text"><br>
+
+Defense Factor:
+<input type="number" step="0.1" value="1.0"><br>
+
+Strategy File:
+<input type="file">
+
+</div>
+`;
+
+        }
+
+    }
+
+    function startGame(){
+
+        currentPlayer=1;
+        turn=1;
+
+        budgets={1:1000,2:1000};
+
+        updateUI();
+
+        showScreen('gameScreen');
+
+        createBoard();
+
+    }
+
+    function createBoard(){
+
+        const board=document.getElementById("board");
+
+        board.innerHTML="";
+
+        const rows=8;
+        const cols=8;
+
+        const size=60;
+
+        const verticalSpacing=size*0.75;
+        const horizontalSpacing=size;
+
+        for(let r=0;r<rows;r++){
+
+            for(let c=0;c<cols;c++){
+
+                const hex=document.createElement("div");
+
+                hex.className="hex";
+
+                hex.dataset.row=r;
+                hex.dataset.col=c;
+
+                const offsetX = 40;
+                const offsetY = 40;
+
+                const left = c * horizontalSpacing + (r % 2 ? size/2 : 0) + offsetX;
+                const top  = r * verticalSpacing + offsetY;
+
+                hex.style.left=left+"px";
+                hex.style.top=top+"px";
+
+                if(r<2 && c<3) hex.classList.add("green-zone");
+                if(r>5 && c>4) hex.classList.add("red-zone");
+
+                hex.addEventListener("click",()=>selectHex(hex));
+
+                board.appendChild(hex);
+
+            }
+
+        }
+
+        board.style.height=rows*verticalSpacing+80+"px";
+
+    }
+
+    function isAdjacentToPlayer(hex){
+
+        const row=parseInt(hex.dataset.row);
+        const col=parseInt(hex.dataset.col);
+
+        const directions=[
+            [0,1],[0,-1],
+            [1,0],[-1,0],
+            [1,-1],[-1,1]
+        ];
+
+        for(let d of directions){
+
+            const r=row+d[0];
+            const c=col+d[1];
+
+            const neighbor=document.querySelector(`.hex[data-row='${r}'][data-col='${c}']`);
+
+            if(neighbor && neighbor.classList.contains(currentPlayer===1?"p1":"p2")){
+
+                return true;
+
+            }
+
+        }
+
+        return false;
+
+    }
+
+    function toggleBuyMode(){
+
+        buyMode=!buyMode;
+
+        const btn=document.getElementById("buyHexBtn");
+
+        if(buyMode){
+
+            btn.style.background="orange";
+
+            alert("Buy Mode ON: Click adjacent hex to purchase.");
+
+        }else{
+
+            btn.style.background="whitesmoke";
+
+        }
+
+    }
+
+    function selectHex(hex){
+
+        if(buyMode){
+
+            if(hex.classList.contains("p1") || hex.classList.contains("p2")){
+
+                alert("Already owned!");
+
+                return;
+
+            }
+
+            if(!isAdjacentToPlayer(hex)){
+
+                alert("Must buy adjacent hex!");
+
+                return;
+
+            }
+
+            if(budgets[currentPlayer]<hexCost){
+
+                alert("Not enough budget!");
+
+                return;
+
+            }
+
+            budgets[currentPlayer]-=hexCost;
+
+            hex.classList.remove("green-zone");
+            hex.classList.remove("red-zone");
+
+            hex.classList.add(currentPlayer===1?"p1":"p2");
+
+            buyMode=false;
+
+            document.getElementById("buyHexBtn").style.background="whitesmoke";
+
+            updateUI();
+
+            return;
+
+        }
+
+        if(selectedHex) selectedHex.classList.remove("selected");
+
+        selectedHex=hex;
+
+        hex.classList.add("selected");
+
+    }
+
+    function spawnMinion(){
+
+        if(!selectedHex) return;
+
+        if(selectedHex.classList.contains("p1") || selectedHex.classList.contains("p2")){
+
+            alert("Hex already occupied!");
+
+            return;
+
+        }
+
+        const row=parseInt(selectedHex.dataset.row);
+        const col=parseInt(selectedHex.dataset.col);
+
+        if(currentPlayer===1 && !(row<2 && col<3)){
+
+            alert("Player 1 must spawn in green zone!");
+
+            return;
+
+        }
+
+        if(currentPlayer===2 && !(row>5 && col>4)){
+
+            alert("Player 2 must spawn in red zone!");
+
+            return;
+
+        }
+
+        if(budgets[currentPlayer]<spawnCost){
+
+            alert("Not enough budget!");
+
+            return;
+
+        }
+
+        budgets[currentPlayer]-=spawnCost;
+
+        selectedHex.classList.add(currentPlayer===1?"p1":"p2");
+
+        selectedHex.textContent="HP 10";
+
+        selectedHex.classList.remove("selected");
+
+        selectedHex=null;
+
+        updateUI();
+
+    }
+
+    function endTurn(){
+
+        currentPlayer=currentPlayer===1?2:1;
+
+        turn++;
+
+        updateUI();
+
+    }
+
+    function updateUI(){
+
+        document.getElementById("player").textContent=currentPlayer;
+
+        document.getElementById("turn").textContent=turn;
+
+        document.getElementById("budget").textContent=budgets[currentPlayer];
+
+    }
+
+</script>
+
+</body>
+</html>
