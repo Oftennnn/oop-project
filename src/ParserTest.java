@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import language.parser.Parser;
 import language.ast.Node;
 import language.evaluator.Evaluator;
+
 import engine.GameState;
+import engine.GameConfig;
 
 public class ParserTest {
 
@@ -13,7 +15,9 @@ public class ParserTest {
         Parser p = new Parser(code);
         Node program = p.parseStrategy();
 
-        Evaluator eval = new Evaluator(new GameState());
+        GameConfig config = new GameConfig("src/config.txt");
+        Evaluator eval = new Evaluator(new GameState(config));
+
         program.eval(eval);
 
         return program;
@@ -54,6 +58,7 @@ public class ParserTest {
 
     @Test
     void invalidCommand(){
+
         Exception e = assertThrows(RuntimeException.class,
                 () -> run("mov up"));
 
@@ -62,6 +67,7 @@ public class ParserTest {
 
     @Test
     void missingThen(){
+
         Exception e = assertThrows(RuntimeException.class,
                 () -> run("if (1) move up else move down"));
 
@@ -70,6 +76,7 @@ public class ParserTest {
 
     @Test
     void invalidExpression(){
+
         assertThrows(RuntimeException.class,
                 () -> run("x = 5 ** 2"));
     }
@@ -79,7 +86,9 @@ public class ParserTest {
     @Test
     void stateUsage(){
 
-        GameState s = new GameState();
+        GameConfig config = new GameConfig("src/config.txt");
+
+        GameState s = new GameState(config);
 
         Parser p = new Parser("x = budget");
         Node n = p.parseStrategy();
@@ -87,8 +96,6 @@ public class ParserTest {
         Evaluator e = new Evaluator(s);
         n.eval(e);
 
-        assertEquals(s.budget, e.vars.get("x"));
+        assertEquals(s.getPlayer1().getBudget(), e.vars.get("x"));
     }
-
-
 }
