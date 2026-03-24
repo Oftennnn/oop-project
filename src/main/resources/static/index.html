@@ -54,7 +54,7 @@
             padding: 0;
             box-sizing: border-box;
             overflow: hidden;
-            position: relative;
+            position: relative; /* เพิ่ม relative เพื่อให้ลอยกล่อง Log ได้ */
         }
 
         #gameScreen h1 {
@@ -345,7 +345,7 @@
     let currentPlayer = 1;
     let selectedHex = null;
     let turn = 1;
-    let selectedGameMode = ''; // เก็บสถานะโหมดเกมปัจจุบัน
+    let selectedGameMode = '';
 
     let budgets = {1: 1000, 2: 1000};
     const spawnCost = 100;
@@ -361,7 +361,26 @@
     let hasSpawnedMinionThisTurn = false;
 
     let spawnCounts = {1: 0, 2: 0};
-    let minionStrategies = {};
+
+    // โค้ดกลยุทธ์พื้นฐานจากสเปคโปรเจกต์
+    const defaultStrategy =
+        `t = t + 1 # keeping track of the turn number
+m = 0 # number of random moves this turn
+while (3 - m) {
+    if (Budget - 100) then {} else done
+    opponentLoc = opponent
+    if (opponentLoc) then move up else move down
+    m = m + 1
+}`;
+
+    // กำหนดให้กลยุทธ์เริ่มต้นของทุกคลาสคือ defaultStrategy
+    let minionStrategies = {
+        1: defaultStrategy,
+        2: defaultStrategy,
+        3: defaultStrategy,
+        4: defaultStrategy,
+        5: defaultStrategy
+    };
 
     const archetypes = [
         { icon: "🐘", name: "ธีรเดช", def: "2.5", color: "#989898", desc: "Elephant" },
@@ -385,15 +404,12 @@
         }
     }
 
-    // ==========================================
-    // อัปเดต: ระบบจัดการ Routing หน้าจอ
-    // ==========================================
     function selectMode(mode) {
         selectedGameMode = mode;
         if (mode === 'pvp') {
-            showScreen('joinRoomScreen'); // ถ้าเป็นคน vs คน ให้ไปหน้าเข้าห้องก่อน
+            showScreen('joinRoomScreen');
         } else {
-            goSetup(); // ถ้ามีบอทผสมอยู่ด้วย ข้ามไปหน้าจัดทัพเลย
+            goSetup();
         }
     }
 
@@ -407,12 +423,10 @@
             }
             alert(`Joined Room successfully: ${roomCode}`);
         } else if (action === 'create') {
-            // จำลองการสร้างโค้ดห้อง 6 หลักสุ่ม
             const genCode = Math.random().toString(36).substring(2, 8).toUpperCase();
             alert(`Room Created! Your Room Code is: ${genCode}`);
         }
 
-        // เข้าห้องเสร็จปุ๊บ ส่งไปหน้าจัดทัพ
         goSetup();
     }
 
@@ -421,14 +435,12 @@
     }
 
     function goBackFromSetup() {
-        // ให้กลับไปหน้าที่ตัวเองเข้ามา (ถ้ามาจาก pvp กลับไปหน้าห้อง, ถ้าเป็นบอทกลับหน้าโหมด)
         if (selectedGameMode === 'pvp') {
             showScreen('joinRoomScreen');
         } else {
             showScreen('modeScreen');
         }
     }
-    // ==========================================
 
     function renderMinionForms() {
         const count = parseInt(document.getElementById("typeCount").value);
@@ -439,6 +451,8 @@
             let arch = archetypes[i-1] || { icon: "🤖", name: `Type ${i}`, def: "1.0", color: "#94a3b8", desc: "Minion พื้นฐาน" };
             let savedName = localStorage.getItem(`minionName_${i}`) || arch.name;
             let savedDef = localStorage.getItem(`minionDef_${i}`) || arch.def;
+
+            let currentStrategy = minionStrategies[i] || defaultStrategy;
 
             container.innerHTML += `
             <div class="card" style="text-align: left; padding: 20px; position: relative; overflow: hidden;">
@@ -457,17 +471,32 @@
                 <label style="font-size: 13px; color: #94a3b8;">Defense Factor:</label><br>
                 <input type="number" id="def-${i}" step="0.1" value="${savedDef}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
 
-                <label style="font-size: 13px; color: #94a3b8; display: block; margin-top: 10px;">Strategy File (.txt):</label>
-                <input type="file" id="file-${i}" accept=".txt" onchange="handleFileUpload(event, ${i})" style="width: 90%; font-size: 12px; margin-top: 5px;">
-                <span id="status-${i}" style="color: #94a3b8; font-size: 12px; display: block; margin-top: 5px;">❌ No file loaded</span>
+                <div id="uploadBox-${i}" style="display:none; margin-top: 10px; background: rgba(0,0,0,0.4); padding: 10px; border-radius: 6px; border: 1px dashed #334155;">
+                    <label style="font-size: 12px; color: #fbbf24;">Upload Custom Strategy (.txt):</label>
+                    <input type="file" id="file-${i}" accept=".txt" onchange="handleFileUpload(event, ${i})" style="width: 100%; font-size: 11px; margin-top: 5px; color: white;">
+                </div>
 
-                <div style="text-align: center; margin-top: 15px;">
-                    <button onclick="togglePreview(${i})" style="padding: 8px 12px; font-size: 12px; background: #334155; margin: 0; width: 90%; border-radius: 6px;">
+                <span id="status-${i}" style="color: #4ade80; font-size: 11px; display: block; margin-top: 8px;">✅ Default Strategy Loaded</span>
+
+                <div style="text-align: center; margin-top: 15px; display: flex; gap: 5px;">
+                    <button onclick="toggleUploadBox(${i})" style="flex: 1; padding: 8px; font-size: 11px; background: #475569; margin: 0; border-radius: 6px;">
+                        ✏️ Edit
+                    </button>
+                    <button onclick="togglePreview(${i})" style="flex: 2; padding: 8px; font-size: 11px; background: #334155; margin: 0; border-radius: 6px;">
                         🔍 Check Strategy
                     </button>
-                    <textarea id="preview-${i}" style="display:none; width: 85%; height: 80px; margin: 10px auto 0; background: #020617; color: #4ade80; font-family: monospace; font-size: 11px; padding: 10px; border-radius: 5px; resize: none; border: 1px solid #1e293b;" readonly placeholder="Strategy code..."></textarea>
                 </div>
+                <textarea id="preview-${i}" style="display:none; width: 85%; height: 100px; margin: 10px auto 0; background: #020617; color: #4ade80; font-family: monospace; font-size: 10px; padding: 10px; border-radius: 5px; resize: vertical; border: 1px solid #1e293b;" readonly>${currentStrategy}</textarea>
             </div>`;
+        }
+    }
+
+    function toggleUploadBox(index) {
+        const uploadBox = document.getElementById(`uploadBox-${index}`);
+        if (uploadBox.style.display === "none") {
+            uploadBox.style.display = "block";
+        } else {
+            uploadBox.style.display = "none";
         }
     }
 
@@ -477,10 +506,10 @@
         const previewBox = document.getElementById(`preview-${index}`);
 
         if (!file) {
-            statusSpan.innerHTML = "❌ No file loaded";
-            statusSpan.style.color = "#f87171";
-            minionStrategies[index] = "";
-            previewBox.value = "";
+            statusSpan.innerHTML = "⚠️ Reverted to Default Strategy";
+            statusSpan.style.color = "#fbbf24";
+            minionStrategies[index] = defaultStrategy;
+            previewBox.value = defaultStrategy;
             return;
         }
 
@@ -488,9 +517,12 @@
         reader.onload = function(e) {
             const content = e.target.result;
             minionStrategies[index] = content;
-            statusSpan.innerHTML = `✅ Loaded: ${file.name}`;
+            statusSpan.innerHTML = `✅ Custom Loaded: ${file.name}`;
             statusSpan.style.color = "#4ade80";
             previewBox.value = content;
+
+            // ปิดกล่องอัปโหลดอัตโนมัติเมื่อโหลดเสร็จ
+            document.getElementById(`uploadBox-${index}`).style.display = "none";
         };
         reader.readAsText(file);
     }
@@ -498,10 +530,6 @@
     function togglePreview(index) {
         const previewBox = document.getElementById(`preview-${index}`);
         if (previewBox.style.display === "none") {
-            if (!minionStrategies[index]) {
-                alert(`Please upload a strategy file for Minion Type ${index} first.`);
-                return;
-            }
             previewBox.style.display = "block";
         } else {
             previewBox.style.display = "none";
@@ -515,7 +543,6 @@
         localStorage.setItem(`minionDef_${index}`, defVal);
     }
 
-    // --- ฟังก์ชันบันทึกเหตุการณ์ลง Log ---
     function logEvent(msg, type = 'sys') {
         const logContent = document.getElementById("logContent");
         let colorClass = "text-sys";
@@ -524,7 +551,7 @@
 
         const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
         logContent.innerHTML += `<div class="log-msg"><span style="color:#64748b;">[${time}]</span> <span class="${colorClass}">${msg}</span></div>`;
-        logContent.scrollTop = logContent.scrollHeight; // เลื่อนออโต้ไปบรรทัดล่าสุด
+        logContent.scrollTop = logContent.scrollHeight;
     }
 
     function startGame() {
@@ -535,7 +562,12 @@
 
         hasBoughtHexThisTurn = false;
         hasSpawnedMinionThisTurn = false;
-        document.getElementById("buyHexBtn").style.opacity = "1";
+
+        // --- ส่วนที่แก้ไข: ล็อกให้ปุ่มเป็นสีเทาจางตั้งแต่เริ่มเกม ---
+        const buyBtn = document.getElementById("buyHexBtn");
+        buyBtn.style.background = "gray";
+        buyBtn.style.opacity = "0.5";
+
         document.getElementById("spawnBtn").style.opacity = "1";
 
         const count = parseInt(document.getElementById("typeCount").value);
@@ -549,15 +581,13 @@
             spawnSelect.innerHTML += `<option value="${i-1}">${arch.icon} ${shortName}</option>`;
         }
 
-        // เคลียร์ Log เก่าทิ้งตอนเริ่มเกม
         document.getElementById("logContent").innerHTML = "";
 
-        // รายงานโหมดที่เล่นใน Log นิดนึง
         const modeText = selectedGameMode === 'pvp' ? 'Player vs Player (Online)' : (selectedGameMode === 'pve' ? 'Player vs Bot' : 'Bot vs Bot');
         logEvent(`Mode: ${modeText}`, "sys");
-        logEvent("Match Started!", "sys");
+        logEvent("Match Started! Setup Phase", "sys");
         logEvent("--- Round 1 ---", "sys");
-        logEvent("Player 1's Turn", 1);
+        logEvent("Player 1's Turn (Free Spawn)", 1);
 
         updateUI();
         showScreen('gameScreen');
@@ -633,6 +663,14 @@
     }
 
     function toggleBuyMode() {
+        let playerTurnCount = Math.ceil(turn / 2);
+
+        // --- ส่วนที่แก้ไข: เช็คว่าถ้าเป็นรอบที่ 1 ห้ามซื้อ Hex เด็ดขาด ---
+        if (playerTurnCount === 1) {
+            alert("Setup Phase: You can only spawn your free minion. Buying hexes is not allowed yet!");
+            return;
+        }
+
         if (hasBoughtHexThisTurn) {
             alert("You have already bought a Hex this turn!");
             return;
@@ -836,13 +874,24 @@
         hasSpawnedMinionThisTurn = false;
 
         const buyBtn = document.getElementById("buyHexBtn");
-        buyBtn.style.background = "linear-gradient(145deg, #6366f1, #4f46e5)";
+
+        // --- ส่วนที่แก้ไข: คืนค่า opacity ให้ปุ่มเวลาเทิร์นผ่านไป ---
+        if (playerTurnCount === 1) {
+            buyBtn.style.background = "gray";
+            buyBtn.style.opacity = "0.5";
+        } else {
+            buyBtn.style.background = "linear-gradient(145deg, #6366f1, #4f46e5)";
+            buyBtn.style.opacity = "1"; // สำคัญ: ใส่ตรงนี้เพื่อให้ปุ่มหายจาง
+        }
+
         document.getElementById("spawnBtn").style.opacity = "1";
 
         if (currentPlayer === 1) {
             logEvent(`--- Round ${playerTurnCount} ---`, "sys");
         }
-        logEvent(`Player ${currentPlayer}'s Turn`, currentPlayer);
+
+        let turnNote = playerTurnCount === 1 ? " (Free Spawn)" : "";
+        logEvent(`Player ${currentPlayer}'s Turn${turnNote}`, currentPlayer);
 
         updateUI();
         checkEndgameConditions();
