@@ -54,7 +54,7 @@
             padding: 0;
             box-sizing: border-box;
             overflow: hidden;
-            position: relative; /* เพิ่ม relative เพื่อให้ลอยกล่อง Log ได้ */
+            position: relative;
         }
 
         #gameScreen h1 {
@@ -250,11 +250,29 @@
 
 <div id="modeScreen" class="screen">
     <h1>Game Mode</h1>
-    <button onclick="goSetup()">Player vs Player</button>
-    <button onclick="goSetup()">Player vs Bot</button>
-    <button onclick="goSetup()">Bot vs Bot</button>
+    <button onclick="selectMode('pvp')">Player vs Player</button>
+    <button onclick="selectMode('pve')">Player vs Bot</button>
+    <button onclick="selectMode('eve')">Bot vs Bot</button>
     <br>
     <button onclick="showScreen('startScreen')">Back</button>
+</div>
+
+<div id="joinRoomScreen" class="screen">
+    <h1>Multiplayer</h1>
+    <div class="card" style="width: 320px; text-align: center;">
+        <h3 style="margin-top: 0; color: #fbbf24;">Join or Create Room</h3>
+        <p style="font-size: 13px; color: #cbd5f5;">Enter a Room Code to join your friend, or create a new room.</p>
+
+        <input type="text" id="roomCodeInput" placeholder="Enter Room Code..." style="width: 85%; text-align: center; background: rgba(0,0,0,0.3); color: white; padding: 10px; border: 1px solid #334155; margin-bottom: 15px;">
+
+        <button onclick="enterRoom('join')" style="width: 90%;">Join Room</button>
+        <div style="margin: 10px 0; color: #64748b; font-size: 12px; display: flex; align-items: center; justify-content: center;">
+            <hr style="flex: 1; border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 0 10px;"> OR <hr style="flex: 1; border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 0 10px;">
+        </div>
+        <button onclick="enterRoom('create')" style="width: 90%; background: linear-gradient(145deg, #10b981, #059669);">Create New Room</button>
+    </div>
+    <br>
+    <button onclick="showScreen('modeScreen')">Back</button>
 </div>
 
 <div id="setupScreen" class="screen">
@@ -270,7 +288,7 @@
     <div id="minionForms"></div>
     <br>
     <button onclick="startGame()">START MATCH</button>
-    <button onclick="showScreen('modeScreen')">Back</button>
+    <button onclick="goBackFromSetup()">Back</button>
 </div>
 
 <div id="gameScreen" class="screen">
@@ -327,6 +345,7 @@
     let currentPlayer = 1;
     let selectedHex = null;
     let turn = 1;
+    let selectedGameMode = ''; // เก็บสถานะโหมดเกมปัจจุบัน
 
     let budgets = {1: 1000, 2: 1000};
     const spawnCost = 100;
@@ -366,9 +385,50 @@
         }
     }
 
+    // ==========================================
+    // อัปเดต: ระบบจัดการ Routing หน้าจอ
+    // ==========================================
+    function selectMode(mode) {
+        selectedGameMode = mode;
+        if (mode === 'pvp') {
+            showScreen('joinRoomScreen'); // ถ้าเป็นคน vs คน ให้ไปหน้าเข้าห้องก่อน
+        } else {
+            goSetup(); // ถ้ามีบอทผสมอยู่ด้วย ข้ามไปหน้าจัดทัพเลย
+        }
+    }
+
+    function enterRoom(action) {
+        const roomCode = document.getElementById("roomCodeInput").value.trim();
+
+        if (action === 'join') {
+            if (!roomCode) {
+                alert("Please enter a room code to join.");
+                return;
+            }
+            alert(`Joined Room successfully: ${roomCode}`);
+        } else if (action === 'create') {
+            // จำลองการสร้างโค้ดห้อง 6 หลักสุ่ม
+            const genCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+            alert(`Room Created! Your Room Code is: ${genCode}`);
+        }
+
+        // เข้าห้องเสร็จปุ๊บ ส่งไปหน้าจัดทัพ
+        goSetup();
+    }
+
     function goSetup() {
         showScreen('setupScreen');
     }
+
+    function goBackFromSetup() {
+        // ให้กลับไปหน้าที่ตัวเองเข้ามา (ถ้ามาจาก pvp กลับไปหน้าห้อง, ถ้าเป็นบอทกลับหน้าโหมด)
+        if (selectedGameMode === 'pvp') {
+            showScreen('joinRoomScreen');
+        } else {
+            showScreen('modeScreen');
+        }
+    }
+    // ==========================================
 
     function renderMinionForms() {
         const count = parseInt(document.getElementById("typeCount").value);
@@ -491,6 +551,10 @@
 
         // เคลียร์ Log เก่าทิ้งตอนเริ่มเกม
         document.getElementById("logContent").innerHTML = "";
+
+        // รายงานโหมดที่เล่นใน Log นิดนึง
+        const modeText = selectedGameMode === 'pvp' ? 'Player vs Player (Online)' : (selectedGameMode === 'pve' ? 'Player vs Bot' : 'Bot vs Bot');
+        logEvent(`Mode: ${modeText}`, "sys");
         logEvent("Match Started!", "sys");
         logEvent("--- Round 1 ---", "sys");
         logEvent("Player 1's Turn", 1);
@@ -533,7 +597,6 @@
                     hex.classList.add("red-zone");
                 }
 
-                // --- เพิ่มพิกัดลงในช่อง และสร้างคอนเทนเนอร์แยกสำหรับ Minion เพื่อไม่ให้เลขพิกัดหาย ---
                 hex.innerHTML = `
                     <span style="position: absolute; top: 4px; font-size: 9px; color: rgba(0,0,0,0.6); pointer-events: none; font-weight: bold;">${r+1},${c+1}</span>
                     <div class="hex-content" style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none;"></div>
@@ -611,7 +674,6 @@
             btn.style.background = "gray";
             btn.style.opacity = "0.5";
 
-            // สั่งบันทึก Log การซื้อ Hex
             logEvent(`Bought Hex at (${parseInt(hex.dataset.row)+1}, ${parseInt(hex.dataset.col)+1})`, currentPlayer);
 
             updateUI();
@@ -665,12 +727,10 @@
         const selectedTypeIndex = parseInt(document.getElementById("spawnType").value);
         const arch = archetypes[selectedTypeIndex];
 
-        // ดึงชื่อย่อมาใส่ใน Log
         const actualIndex = selectedTypeIndex + 1;
         const customName = localStorage.getItem(`minionName_${actualIndex}`) || arch.name;
         const shortName = customName.split(' ')[0];
 
-        // วาดรูปลงเฉพาะใน .hex-content ตัวเลขพิกัดด้านบนจะได้ไม่หาย
         const contentDiv = selectedHex.querySelector('.hex-content');
         contentDiv.innerHTML = `
             <span style="font-size: 20px; filter: drop-shadow(0px 2px 2px rgba(0,0,0,0.8)); margin-top: 8px;">${arch.icon}</span>
@@ -679,7 +739,6 @@
             </div>
         `;
 
-        // บันทึก Log
         logEvent(`Spawned ${shortName} at (${parseInt(selectedHex.dataset.row)+1}, ${parseInt(selectedHex.dataset.col)+1})`, currentPlayer);
 
         selectedHex.classList.remove("selected");
@@ -691,7 +750,6 @@
         updateUI();
     }
 
-    // --- ENDGAME SYSTEM ---
     function getPlayerStats(playerNum) {
         const minions = document.querySelectorAll(`.hex.p${playerNum}`);
         let totalHP = 0;
@@ -754,28 +812,22 @@
         turn++;
         let playerTurnCount = Math.ceil(turn / 2);
 
-        // --- ระบบเงินประจำเทิร์น & ดอกเบี้ย ---
-        // เช็คเงื่อนไข: แจกเงินรายเทิร์นเฉพาะ "รอบที่ 2 เป็นต้นไป" เท่านั้น (รอบแรกใช้เงินต้น 1000)
         if (playerTurnCount > 1) {
             budgets[currentPlayer] += turnBudgetConfig;
 
             let m = budgets[currentPlayer];
             if (m >= 1) {
-                // สูตรคำนวณตามสเปคเป๊ะๆ: r = b * log10(m) * ln(t)
                 let r = baseInterestPct * Math.log10(m) * Math.log(playerTurnCount);
                 let interest = (m * r) / 100;
                 budgets[currentPlayer] += interest;
             }
         }
 
-        // ห้ามเกินลิมิต
         if (budgets[currentPlayer] > maxBudgetConfig) {
             budgets[currentPlayer] = maxBudgetConfig;
         }
 
-        // ปัดเศษทิ้งเพื่อให้แสดงผลบนหน้า UI ไม่รก
         budgets[currentPlayer] = Math.floor(budgets[currentPlayer]);
-        // ---------------------------------
 
         if(selectedHex) selectedHex.classList.remove("selected");
 
@@ -785,11 +837,8 @@
 
         const buyBtn = document.getElementById("buyHexBtn");
         buyBtn.style.background = "linear-gradient(145deg, #6366f1, #4f46e5)";
-        buyBtn.style.opacity = "1";
-
         document.getElementById("spawnBtn").style.opacity = "1";
 
-        // บันทึก Log การเปลี่ยนเทิร์น (ให้โชว์คำว่า Round เฉพาะตอนสลับกลับมาที่ Player 1)
         if (currentPlayer === 1) {
             logEvent(`--- Round ${playerTurnCount} ---`, "sys");
         }
@@ -802,7 +851,6 @@
     function updateUI() {
         const playerSpan = document.getElementById("player");
         playerSpan.textContent = currentPlayer;
-        // เปลี่ยนสีข้อความตามผู้เล่น
         playerSpan.className = currentPlayer === 1 ? "text-p1" : "text-p2";
 
         document.getElementById("turn").textContent = Math.ceil(turn / 2);
