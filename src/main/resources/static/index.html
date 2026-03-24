@@ -2,211 +2,263 @@
 <html>
 <head>
     <title>KOMBAT MINION</title>
-
     <style>
-
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
 
-        body{
-            margin:0;
-            font-family:'Orbitron',sans-serif;
-            text-align:center;
-            background:linear-gradient(180deg,#0f172a,#020617);
-            color:white;
+        /* 1. ล็อกตัวบอดี้หลัก ไม่ให้ทั้งเว็บเลื่อนได้เลย */
+        body {
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Orbitron', sans-serif;
+            text-align: center;
+            background: linear-gradient(180deg, #0f172a, #020617);
+            color: white;
         }
 
-        body::before{
-            content:"";
-            position:fixed;
-            inset:0;
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
             background-image:
-                    radial-gradient(circle at 20% 20%,rgba(255,255,255,0.1),transparent),
-                    radial-gradient(circle at 80% 80%,rgba(255,255,255,0.1),transparent);
-            z-index:-1;
+                    radial-gradient(circle at 20% 20%, rgba(255,255,255,0.1), transparent),
+                    radial-gradient(circle at 80% 80%, rgba(255,255,255,0.1), transparent);
+            z-index: -1;
         }
 
-        .screen{
-            display:none;
-            min-height:100vh;
-            padding:40px;
+        .screen {
+            display: none;
+            height: 100vh;
+            width: 100vw;
+            box-sizing: border-box;
+            overflow: hidden;
+            padding: 40px;
         }
 
-        .active{
-            display:block;
+        .active {
+            display: block;
         }
 
-        h1{
-            font-size:48px;
-            letter-spacing:3px;
-            margin-bottom:20px;
+        #setupScreen.active {
+            overflow-y: auto;
+            padding-bottom: 60px;
         }
 
-        h2{
-            color:#cbd5f5;
+        #gameScreen.active {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            padding: 0;
+            box-sizing: border-box;
+            overflow: hidden;
+            position: relative; /* เพิ่ม relative เพื่อให้ลอยกล่อง Log ได้ */
         }
 
-        button{
-            padding:12px 22px;
-            margin:10px;
-            font-size:15px;
-            border-radius:10px;
-            border:none;
-            background:linear-gradient(145deg,#6366f1,#4f46e5);
-            color:white;
-            cursor:pointer;
-            transition:0.25s;
-            box-shadow:0 6px 15px rgba(0,0,0,0.5);
+        #gameScreen h1 {
+            margin: 5px 0 15px 0;
+            font-size: 36px;
         }
 
-        button:hover{
-            transform:translateY(-3px);
-            box-shadow:0 8px 20px rgba(0,0,0,0.7);
+        #gameScreen .board {
+            margin: 0 auto;
         }
 
-        button:active{
-            transform:scale(0.95);
+        #gameScreen .hud {
+            margin-top: 15px;
+            padding: 15px 30px;
         }
 
-        input,select{
-            padding:8px;
-            border-radius:6px;
-            border:none;
-            margin:5px;
+        /* ========================================= */
+        /* กล่อง Action Log และ Text Colors */
+        /* ========================================= */
+        #gameLog {
+            position: absolute;
+            right: 30px;
+            top: 30px;
+            width: 260px;
+            height: calc(100vh - 60px);
+            background: rgba(0,0,0,0.7);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 15px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            backdrop-filter: blur(5px);
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            z-index: 100;
         }
 
-        .card{
-            background:rgba(255,255,255,0.05);
-            border:1px solid rgba(255,255,255,0.1);
-            padding:15px;
-            margin:15px auto;
-            width:280px;
-            border-radius:10px;
-            backdrop-filter:blur(6px);
+        #gameLog h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+            padding-bottom: 10px;
+            color: #94a3b8;
+            letter-spacing: 2px;
         }
 
-        .board{
-            position:relative;
-            width:520px;
-            height:520px;
-
-            margin:40px auto;
-
-            background:rgba(0,0,0,0.4);
-            padding:40px;
-            border-radius:12px;
-
-            box-shadow:0 0 30px rgba(0,0,0,0.7);
-
-            display:flex;
-            align-items:center;
-            justify-content:center;
+        #logContent {
+            flex: 1;
+            overflow-y: auto;
+            text-align: left;
+            font-family: monospace;
+            font-size: 11px;
         }
 
-        .hex{
-            width:60px;
-            height:60px;
-            position:absolute;
-            clip-path:polygon(
-                    50% 0%,93% 25%,93% 75%,
-                    50% 100%,7% 75%,7% 25%
-            );
+        .log-msg { margin-bottom: 6px; line-height: 1.4; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px; }
+        .text-p1 { color: #4ade80; font-weight: bold; }
+        .text-p2 { color: #f87171; font-weight: bold; }
+        .text-sys { color: #fbbf24; font-weight: bold; }
 
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            font-size:12px;
-            font-weight:bold;
-            cursor:pointer;
-            transition:0.2s;
-            background:#94a3b8;
+        /* ========================================= */
+
+        h1 {
+            font-size: 48px;
+            letter-spacing: 3px;
+            margin-bottom: 20px;
         }
 
-        .hex:hover{
-            transform:scale(1.1);
+        button {
+            padding: 12px 22px;
+            margin: 10px;
+            font-size: 15px;
+            border-radius: 10px;
+            border: none;
+            background: linear-gradient(145deg, #6366f1, #4f46e5);
+            color: white;
+            cursor: pointer;
+            transition: 0.25s;
+            box-shadow: 0 6px 15px rgba(0,0,0,0.5);
         }
 
-        .hex.green-zone{
-            background:#22c55e;
+        button:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.7);
         }
 
-        .hex.red-zone{
-            background:#ef4444;
+        button:active {
+            transform: scale(0.95);
         }
 
-        .hex.selected{
-            outline:3px solid yellow;
+        input, select {
+            padding: 8px;
+            border-radius: 6px;
+            border: none;
+            margin: 5px;
         }
 
-        .hex.p1{
-            background:#16a34a;
-            color:white;
-            animation:glowGreen 1s infinite alternate;
+        .card {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 15px;
+            margin: 15px auto;
+            width: 280px;
+            border-radius: 10px;
+            backdrop-filter: blur(6px);
         }
 
-        .hex.p2{
-            background:#dc2626;
-            color:white;
-            animation:glowRed 1s infinite alternate;
+        .board {
+            position: relative;
+            margin: 40px auto;
+            background: rgba(0,0,0,0.4);
+            border-radius: 12px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.7);
         }
 
-        @keyframes glowGreen{
-            from{box-shadow:0 0 5px #22c55e;}
-            to{box-shadow:0 0 15px #22c55e;}
+        .hex {
+            width: 58px;
+            height: 50px;
+            position: absolute;
+            clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            background: #94a3b8;
+            color: black;
         }
 
-        @keyframes glowRed{
-            from{box-shadow:0 0 5px #ef4444;}
-            to{box-shadow:0 0 15px #ef4444;}
+        .hex:hover {
+            transform: scale(1.1);
+            z-index: 10;
         }
 
-        .hud{
-            margin-top:20px;
-            padding:20px;
-            border-radius:10px;
-            background:rgba(0,0,0,0.6);
-            display:inline-block;
-            box-shadow:0 0 20px rgba(0,0,0,0.6);
+        .hex.green-zone { background: Green; }
+        .hex.red-zone { background: Red; }
+
+        .hex.selected {
+            outline: none;
+            box-shadow: inset 0 0 0 4px yellow;
+            filter: drop-shadow(0px 0px 5px yellow);
         }
 
-        .controls{
-            display:flex;
-            gap:15px;
-            justify-content:center;
-            flex-wrap:wrap;
-            margin-top:10px;
+        .hex.p1 {
+            background: #16a34a;
+            color: white;
+            animation: glowGreen 1s infinite alternate;
         }
 
+        .hex.p2 {
+            background: #dc2626;
+            color: white;
+            animation: glowRed 1s infinite alternate;
+        }
+
+        @keyframes glowGreen {
+            from { filter: drop-shadow(0 0 2px #22c55e); }
+            to { filter: drop-shadow(0 0 8px #22c55e); }
+        }
+
+        @keyframes glowRed {
+            from { filter: drop-shadow(0 0 2px #ef4444); }
+            to { filter: drop-shadow(0 0 8px #ef4444); }
+        }
+
+        .hud {
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 10px;
+            background: rgba(0,0,0,0.6);
+            display: inline-block;
+            box-shadow: 0 0 20px rgba(0,0,0,0.6);
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 10px;
+            align-items: center;
+        }
     </style>
 </head>
-
 <body>
 
-<!-- START -->
 <div id="startScreen" class="screen active">
     <h1>KOMBAT MINION</h1>
     <button onclick="showScreen('modeScreen')">Start Game</button>
 </div>
 
-<!-- MODE -->
 <div id="modeScreen" class="screen">
     <h1>Game Mode</h1>
-
     <button onclick="goSetup()">Player vs Player</button>
     <button onclick="goSetup()">Player vs Bot</button>
     <button onclick="goSetup()">Bot vs Bot</button>
-
     <br>
-
     <button onclick="showScreen('startScreen')">Back</button>
 </div>
 
-<!-- SETUP -->
 <div id="setupScreen" class="screen">
-
     <h1>Game Setup</h1>
-
     Number of Minion Types:
-
     <select id="typeCount" onchange="renderMinionForms()">
         <option value="1">1</option>
         <option value="2">2</option>
@@ -214,344 +266,547 @@
         <option value="4">4</option>
         <option value="5" selected>5</option>
     </select>
-
     <div id="minionForms"></div>
-
     <br>
-
     <button onclick="startGame()">START MATCH</button>
-
     <button onclick="showScreen('modeScreen')">Back</button>
-
 </div>
 
-<!-- GAME -->
 <div id="gameScreen" class="screen">
-
     <h1>KOMBAT MINION</h1>
-
     <div id="board" class="board"></div>
-
     <div class="hud">
-
         Turn : <span id="turn">1</span><br>
-        Player : <span id="player">1</span><br>
+        Player : <span id="player" class="text-p1">1</span><br>
         Budget : <span id="budget">1000</span>
 
         <div class="controls">
+            <button onclick="toggleBuyMode()" id="buyHexBtn">Buy Hex (50)</button>
 
-            <button onclick="toggleBuyMode()" id="buyHexBtn">
-                Buy Hex (50)
-            </button>
+            <div style="display: flex; gap: 5px; align-items: center; background: rgba(255,255,255,0.05); padding: 5px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);">
+                <select id="spawnType" style="padding: 10px; border-radius: 8px; background: #0f172a; color: white; border: 1px solid #334155; cursor: pointer; outline: none;"></select>
+                <button onclick="spawnMinion()" id="spawnBtn" style="margin: 0;">Spawn (100)</button>
+            </div>
 
-            <button onclick="spawnMinion()">
-                Spawn Minion (100)
-            </button>
-
-            <button onclick="endTurn()">
-                End Turn
-            </button>
-
+            <button onclick="endTurn()">End Turn</button>
         </div>
-
     </div>
 
+    <div id="gameLog">
+        <h3>📜 ACTION LOG</h3>
+        <div id="logContent"></div>
+    </div>
+</div>
+
+<div id="endgameScreen" class="screen">
+    <h1 id="endTitle" style="font-size: 64px; color: #fbbf24; text-shadow: 0 0 20px #fbbf24; margin-bottom: 5px;">GAME OVER</h1>
+    <h2 id="winnerText" style="font-size: 36px; margin-top: 0;">Player 1 Wins!</h2>
+    <p id="winReason" style="color: #cbd5f5; font-size: 18px;">Reason: Eliminated all opponent minions.</p>
+
+    <div class="card" style="width: 350px; text-align: left; margin-top: 30px;">
+        <h3 style="text-align: center; border-bottom: 1px solid gray; padding-bottom: 10px;">Match Statistics</h3>
+        <p><b>Player 1 (Green)</b></p>
+        <ul style="color: #c6e5c3; font-size: 15px;">
+            <li>Minions Alive: <span id="statP1Minions">0</span></li>
+            <li>Total HP: <span id="statP1HP">0</span></li>
+            <li>Remaining Budget: <span id="statP1Budget">0</span></li>
+        </ul>
+        <p><b>Player 2 (Red)</b></p>
+        <ul style="color: #f4c4c4; font-size: 15px;">
+            <li>Minions Alive: <span id="statP2Minions">0</span></li>
+            <li>Total HP: <span id="statP2HP">0</span></li>
+            <li>Remaining Budget: <span id="statP2Budget">0</span></li>
+        </ul>
+    </div>
+
+    <button onclick="location.reload()" style="margin-top: 20px; padding: 15px 30px; font-size: 18px;">Play Again</button>
 </div>
 
 <script>
+    let currentPlayer = 1;
+    let selectedHex = null;
+    let turn = 1;
 
-    let currentPlayer=1;
-    let selectedHex=null;
-    let turn=1;
-    let budgets={1:1000,2:1000};
+    let budgets = {1: 1000, 2: 1000};
+    const spawnCost = 100;
+    const hexCost = 50;
+    const maxTurnsConfig = 15;
+    const maxSpawnsConfig = 32;
+    const turnBudgetConfig = 90;
+    const baseInterestPct = 5;
+    const maxBudgetConfig = 23456;
 
-    const spawnCost=100;
-    const hexCost=50;
+    let buyMode = false;
+    let hasBoughtHexThisTurn = false;
+    let hasSpawnedMinionThisTurn = false;
 
-    let buyMode=false;
+    let spawnCounts = {1: 0, 2: 0};
+    let minionStrategies = {};
 
-    function showScreen(id){
-        document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+    const archetypes = [
+        { icon: "🐘", name: "(Tank)", def: "2.5", color: "#989898", desc: "Elephant" },
+        { icon: "🦈", name: "(Melee)", def: "1.5", color: "#3b82f6", desc: "Shark" },
+        { icon: "🦅", name: "(Fly)", def: "0.5", color: "#9e4e14", desc: "Eagle" },
+        { icon: "🐆", name: "(Assassin)", def: "1.0", color: "#f59e0b", desc: "Leopard" },
+        { icon: "🐉", name: "(Warlord)", def: "2.0", color: "#64c808", desc: "Dragon" }
+    ];
+
+    window.onload = () => {
+        if(document.getElementById("setupScreen").classList.contains("active")) {
+            renderMinionForms();
+        }
+    };
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
         document.getElementById(id).classList.add('active');
+        if (id === 'setupScreen') {
+            renderMinionForms();
+        }
     }
 
-    function goSetup(){
+    function goSetup() {
         showScreen('setupScreen');
-        renderMinionForms();
     }
 
-    function renderMinionForms(){
+    function renderMinionForms() {
+        const count = parseInt(document.getElementById("typeCount").value);
+        const container = document.getElementById("minionForms");
+        container.innerHTML = "";
 
-        const count=parseInt(document.getElementById("typeCount").value);
+        for (let i = 1; i <= count; i++) {
+            let arch = archetypes[i-1] || { icon: "🤖", name: `Type ${i}`, def: "1.0", color: "#94a3b8", desc: "Minion พื้นฐาน" };
+            let savedName = localStorage.getItem(`minionName_${i}`) || arch.name;
+            let savedDef = localStorage.getItem(`minionDef_${i}`) || arch.def;
 
-        const container=document.getElementById("minionForms");
+            container.innerHTML += `
+            <div class="card" style="text-align: left; padding: 20px; position: relative; overflow: hidden;">
+                <div style="position: absolute; top: 0; left: 0; width: 100%; height: 5px; background: ${arch.color};"></div>
+                <div style="display: flex; align-items: center; margin-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">
+                    <div style="font-size: 36px; margin-right: 15px; filter: drop-shadow(0 0 5px ${arch.color});">${arch.icon}</div>
+                    <div>
+                        <h3 style="margin: 0; color: ${arch.color};">Minion Type ${i}</h3>
+                        <p style="margin: 0; font-size: 11px; color: #cbd5f5;">${arch.desc}</p>
+                    </div>
+                </div>
 
-        container.innerHTML="";
+                <label style="font-size: 13px; color: #94a3b8;">Custom Name:</label><br>
+                <input type="text" id="name-${i}" value="${savedName}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
 
-        for(let i=1;i<=count;i++){
+                <label style="font-size: 13px; color: #94a3b8;">Defense Factor:</label><br>
+                <input type="number" id="def-${i}" step="0.1" value="${savedDef}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
 
-            container.innerHTML+=`
-<div class="card">
+                <label style="font-size: 13px; color: #94a3b8; display: block; margin-top: 10px;">Strategy File (.txt):</label>
+                <input type="file" id="file-${i}" accept=".txt" onchange="handleFileUpload(event, ${i})" style="width: 90%; font-size: 12px; margin-top: 5px;">
+                <span id="status-${i}" style="color: #94a3b8; font-size: 12px; display: block; margin-top: 5px;">❌ No file loaded</span>
 
-<h3>Minion Type ${i}</h3>
+                <div style="text-align: center; margin-top: 15px;">
+                    <button onclick="togglePreview(${i})" style="padding: 8px 12px; font-size: 12px; background: #334155; margin: 0; width: 90%; border-radius: 6px;">
+                        🔍 Check Strategy
+                    </button>
+                    <textarea id="preview-${i}" style="display:none; width: 85%; height: 80px; margin: 10px auto 0; background: #020617; color: #4ade80; font-family: monospace; font-size: 11px; padding: 10px; border-radius: 5px; resize: none; border: 1px solid #1e293b;" readonly placeholder="Strategy code..."></textarea>
+                </div>
+            </div>`;
+        }
+    }
 
-Name:
-<input type="text"><br>
+    function handleFileUpload(event, index) {
+        const file = event.target.files[0];
+        const statusSpan = document.getElementById(`status-${index}`);
+        const previewBox = document.getElementById(`preview-${index}`);
 
-Defense Factor:
-<input type="number" step="0.1" value="1.0"><br>
-
-Strategy File:
-<input type="file">
-
-</div>
-`;
-
+        if (!file) {
+            statusSpan.innerHTML = "❌ No file loaded";
+            statusSpan.style.color = "#f87171";
+            minionStrategies[index] = "";
+            previewBox.value = "";
+            return;
         }
 
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const content = e.target.result;
+            minionStrategies[index] = content;
+            statusSpan.innerHTML = `✅ Loaded: ${file.name}`;
+            statusSpan.style.color = "#4ade80";
+            previewBox.value = content;
+        };
+        reader.readAsText(file);
     }
 
-    function startGame(){
+    function togglePreview(index) {
+        const previewBox = document.getElementById(`preview-${index}`);
+        if (previewBox.style.display === "none") {
+            if (!minionStrategies[index]) {
+                alert(`Please upload a strategy file for Minion Type ${index} first.`);
+                return;
+            }
+            previewBox.style.display = "block";
+        } else {
+            previewBox.style.display = "none";
+        }
+    }
 
-        currentPlayer=1;
-        turn=1;
+    function saveConfig(index) {
+        const nameVal = document.getElementById(`name-${index}`).value;
+        const defVal = document.getElementById(`def-${index}`).value;
+        localStorage.setItem(`minionName_${index}`, nameVal);
+        localStorage.setItem(`minionDef_${index}`, defVal);
+    }
 
-        budgets={1:1000,2:1000};
+    // --- ฟังก์ชันบันทึกเหตุการณ์ลง Log ---
+    function logEvent(msg, type = 'sys') {
+        const logContent = document.getElementById("logContent");
+        let colorClass = "text-sys";
+        if (type === 1) colorClass = "text-p1";
+        if (type === 2) colorClass = "text-p2";
+
+        const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        logContent.innerHTML += `<div class="log-msg"><span style="color:#64748b;">[${time}]</span> <span class="${colorClass}">${msg}</span></div>`;
+        logContent.scrollTop = logContent.scrollHeight; // เลื่อนออโต้ไปบรรทัดล่าสุด
+    }
+
+    function startGame() {
+        currentPlayer = 1;
+        turn = 1;
+        budgets = {1: 1000, 2: 1000};
+        spawnCounts = {1: 0, 2: 0};
+
+        hasBoughtHexThisTurn = false;
+        hasSpawnedMinionThisTurn = false;
+        document.getElementById("buyHexBtn").style.opacity = "1";
+        document.getElementById("spawnBtn").style.opacity = "1";
+
+        const count = parseInt(document.getElementById("typeCount").value);
+        const spawnSelect = document.getElementById("spawnType");
+        spawnSelect.innerHTML = "";
+
+        for (let i = 1; i <= count; i++) {
+            let arch = archetypes[i-1];
+            let customName = localStorage.getItem(`minionName_${i}`) || arch.name;
+            let shortName = customName.split(' ')[0];
+            spawnSelect.innerHTML += `<option value="${i-1}">${arch.icon} ${shortName}</option>`;
+        }
+
+        // เคลียร์ Log เก่าทิ้งตอนเริ่มเกม
+        document.getElementById("logContent").innerHTML = "";
+        logEvent("Match Started!", "sys");
+        logEvent("--- Round 1 ---", "sys");
+        logEvent("Player 1's Turn", 1);
 
         updateUI();
-
         showScreen('gameScreen');
-
         createBoard();
-
     }
 
-    function createBoard(){
+    function createBoard() {
+        const board = document.getElementById("board");
+        board.innerHTML = "";
 
-        const board=document.getElementById("board");
+        const rows = 8;
+        const cols = 8;
+        const hexWidth = 60;
+        const hexHeight = 52;
+        const horizontalSpacing = hexWidth * 0.75;
+        const verticalSpacing = hexHeight;
+        const offsetX = 40;
+        const offsetY = 40;
 
-        board.innerHTML="";
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const hex = document.createElement("div");
+                hex.className = "hex";
+                hex.dataset.row = r;
+                hex.dataset.col = c;
 
-        const rows=8;
-        const cols=8;
+                const left = c * horizontalSpacing + offsetX;
+                const top = r * verticalSpacing + (c % 2 === 0 ? hexHeight / 2 : 0) + offsetY;
 
-        const size=60;
+                hex.style.left = left + "px";
+                hex.style.top = top + "px";
 
-        const verticalSpacing=size*0.75;
-        const horizontalSpacing=size;
+                if ((c === 0 && r < 2) || (c === 1 && r < 2) || (c === 2 && r === 0)) {
+                    hex.classList.add("green-zone");
+                }
+                if ((c === 5 && r === 7) || (c === 6 && r > 5) || (c === 7 && r > 5)) {
+                    hex.classList.add("red-zone");
+                }
 
-        for(let r=0;r<rows;r++){
+                // --- เพิ่มพิกัดลงในช่อง และสร้างคอนเทนเนอร์แยกสำหรับ Minion เพื่อไม่ให้เลขพิกัดหาย ---
+                hex.innerHTML = `
+                    <span style="position: absolute; top: 4px; font-size: 9px; color: rgba(0,0,0,0.6); pointer-events: none; font-weight: bold;">${r+1},${c+1}</span>
+                    <div class="hex-content" style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none;"></div>
+                `;
 
-            for(let c=0;c<cols;c++){
-
-                const hex=document.createElement("div");
-
-                hex.className="hex";
-
-                hex.dataset.row=r;
-                hex.dataset.col=c;
-
-                const offsetX = 40;
-                const offsetY = 40;
-
-                const left = c * horizontalSpacing + (r % 2 ? size/2 : 0) + offsetX;
-                const top  = r * verticalSpacing + offsetY;
-
-                hex.style.left=left+"px";
-                hex.style.top=top+"px";
-
-                if(r<2 && c<3) hex.classList.add("green-zone");
-                if(r>5 && c>4) hex.classList.add("red-zone");
-
-                hex.addEventListener("click",()=>selectHex(hex));
-
+                hex.addEventListener("click", () => selectHex(hex));
                 board.appendChild(hex);
-
             }
-
         }
-
-        board.style.height=rows*verticalSpacing+80+"px";
-
+        board.style.width = (cols * horizontalSpacing) + (hexWidth * 0.25) + (offsetX * 2) + "px";
+        board.style.height = (rows * verticalSpacing) + (hexHeight / 2) + (offsetY * 2) + "px";
     }
 
-    function isAdjacentToPlayer(hex){
+    function isAdjacentToZone(hex, zoneClass) {
+        const row = parseInt(hex.dataset.row);
+        const col = parseInt(hex.dataset.col);
+        const isEvenCol = col % 2 === 0;
 
-        const row=parseInt(hex.dataset.row);
-        const col=parseInt(hex.dataset.col);
-
-        const directions=[
-            [0,1],[0,-1],
-            [1,0],[-1,0],
-            [1,-1],[-1,1]
+        const directions = isEvenCol ? [
+            [0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]
+        ] : [
+            [0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]
         ];
 
-        for(let d of directions){
-
-            const r=row+d[0];
-            const c=col+d[1];
-
-            const neighbor=document.querySelector(`.hex[data-row='${r}'][data-col='${c}']`);
-
-            if(neighbor && neighbor.classList.contains(currentPlayer===1?"p1":"p2")){
-
+        for (let d of directions) {
+            const c = col + d[0];
+            const r = row + d[1];
+            const neighbor = document.querySelector(`.hex[data-row='${r}'][data-col='${c}']`);
+            if (neighbor && neighbor.classList.contains(zoneClass)) {
                 return true;
-
             }
-
         }
-
         return false;
-
     }
 
-    function toggleBuyMode(){
-
-        buyMode=!buyMode;
-
-        const btn=document.getElementById("buyHexBtn");
-
-        if(buyMode){
-
-            btn.style.background="orange";
-
-            alert("Buy Mode ON: Click adjacent hex to purchase.");
-
-        }else{
-
-            btn.style.background="whitesmoke";
-
+    function toggleBuyMode() {
+        if (hasBoughtHexThisTurn) {
+            alert("You have already bought a Hex this turn!");
+            return;
         }
 
+        buyMode = !buyMode;
+        const btn = document.getElementById("buyHexBtn");
+        if (buyMode) {
+            btn.style.background = "orange";
+            logEvent(`Buy mode activated.`, "sys");
+        } else {
+            btn.style.background = "linear-gradient(145deg, #6366f1, #4f46e5)";
+            logEvent(`Buy mode deactivated.`, "sys");
+        }
     }
 
-    function selectHex(hex){
-
-        if(buyMode){
-
-            if(hex.classList.contains("p1") || hex.classList.contains("p2")){
-
-                alert("Already owned!");
-
+    function selectHex(hex) {
+        if (buyMode) {
+            if (hasBoughtHexThisTurn) {
+                alert("You have already bought a Hex this turn!");
                 return;
-
             }
 
-            if(!isAdjacentToPlayer(hex)){
+            const zoneClass = currentPlayer === 1 ? "green-zone" : "red-zone";
+            const enemyZoneClass = currentPlayer === 1 ? "red-zone" : "green-zone";
 
-                alert("Must buy adjacent hex!");
+            if (hex.classList.contains(zoneClass)) return alert("Already your spawn zone!");
+            if (hex.classList.contains(enemyZoneClass) || hex.classList.contains("p1") || hex.classList.contains("p2")) return alert("Cannot buy this hex!");
+            if (!isAdjacentToZone(hex, zoneClass)) return alert("Must buy hex adjacent to your existing zone!");
+            if (budgets[currentPlayer] < hexCost) return alert("Not enough budget!");
 
-                return;
+            budgets[currentPlayer] -= hexCost;
+            hex.classList.add(zoneClass);
 
-            }
+            hasBoughtHexThisTurn = true;
+            buyMode = false;
 
-            if(budgets[currentPlayer]<hexCost){
+            const btn = document.getElementById("buyHexBtn");
+            btn.style.background = "gray";
+            btn.style.opacity = "0.5";
 
-                alert("Not enough budget!");
-
-                return;
-
-            }
-
-            budgets[currentPlayer]-=hexCost;
-
-            hex.classList.remove("green-zone");
-            hex.classList.remove("red-zone");
-
-            hex.classList.add(currentPlayer===1?"p1":"p2");
-
-            buyMode=false;
-
-            document.getElementById("buyHexBtn").style.background="whitesmoke";
+            // สั่งบันทึก Log การซื้อ Hex
+            logEvent(`Bought Hex at (${parseInt(hex.dataset.row)+1}, ${parseInt(hex.dataset.col)+1})`, currentPlayer);
 
             updateUI();
-
             return;
-
         }
+
+        if (selectedHex) selectedHex.classList.remove("selected");
+        selectedHex = hex;
+        hex.classList.add("selected");
+    }
+
+    function spawnMinion() {
+        if (hasSpawnedMinionThisTurn) {
+            alert("You can only spawn 1 Minion per turn!");
+            return;
+        }
+
+        if (spawnCounts[currentPlayer] >= maxSpawnsConfig) {
+            alert(`Maximum limit reached! You cannot spawn more than ${maxSpawnsConfig} minions.`);
+            return;
+        }
+
+        if (!selectedHex) return;
+        if (selectedHex.classList.contains("p1") || selectedHex.classList.contains("p2")) {
+            alert("Hex already occupied by a minion!");
+            return;
+        }
+
+        const zoneClass = currentPlayer === 1 ? "green-zone" : "red-zone";
+        if (!selectedHex.classList.contains(zoneClass)) {
+            alert("Must spawn inside your designated territory zone!");
+            return;
+        }
+
+        let isFreeSpawn = (spawnCounts[currentPlayer] === 0);
+
+        if (!isFreeSpawn && budgets[currentPlayer] < spawnCost) {
+            alert("Not enough budget!");
+            return;
+        }
+
+        if (!isFreeSpawn) {
+            budgets[currentPlayer] -= spawnCost;
+        } else {
+            logEvent(`✨ Free Spawn Used!`, currentPlayer);
+        }
+
+        spawnCounts[currentPlayer]++;
+        selectedHex.classList.add(currentPlayer === 1 ? "p1" : "p2");
+
+        const selectedTypeIndex = parseInt(document.getElementById("spawnType").value);
+        const arch = archetypes[selectedTypeIndex];
+
+        // ดึงชื่อย่อมาใส่ใน Log
+        const actualIndex = selectedTypeIndex + 1;
+        const customName = localStorage.getItem(`minionName_${actualIndex}`) || arch.name;
+        const shortName = customName.split(' ')[0];
+
+        // วาดรูปลงเฉพาะใน .hex-content ตัวเลขพิกัดด้านบนจะได้ไม่หาย
+        const contentDiv = selectedHex.querySelector('.hex-content');
+        contentDiv.innerHTML = `
+            <span style="font-size: 20px; filter: drop-shadow(0px 2px 2px rgba(0,0,0,0.8)); margin-top: 8px;">${arch.icon}</span>
+            <div style="background: rgba(0,0,0,0.7); border-radius: 4px; padding: 1px 4px; margin-top: -2px; border: 1px solid rgba(255,255,255,0.2);">
+                <span class="hp-val" style="font-size: 9px; color: #10b981; font-weight: bold;">100</span>
+            </div>
+        `;
+
+        // บันทึก Log
+        logEvent(`Spawned ${shortName} at (${parseInt(selectedHex.dataset.row)+1}, ${parseInt(selectedHex.dataset.col)+1})`, currentPlayer);
+
+        selectedHex.classList.remove("selected");
+        selectedHex = null;
+
+        hasSpawnedMinionThisTurn = true;
+        document.getElementById("spawnBtn").style.opacity = "0.5";
+
+        updateUI();
+    }
+
+    // --- ENDGAME SYSTEM ---
+    function getPlayerStats(playerNum) {
+        const minions = document.querySelectorAll(`.hex.p${playerNum}`);
+        let totalHP = 0;
+        minions.forEach(minion => {
+            let hpSpan = minion.querySelector('.hp-val');
+            if(hpSpan) totalHP += parseInt(hpSpan.innerText);
+        });
+        return { count: minions.length, hp: totalHP, budget: budgets[playerNum] };
+    }
+
+    function triggerEndgame(winnerNum, reason) {
+        const p1Stats = getPlayerStats(1);
+        const p2Stats = getPlayerStats(2);
+
+        document.getElementById("statP1Minions").innerText = p1Stats.count;
+        document.getElementById("statP1HP").innerText = p1Stats.hp;
+        document.getElementById("statP1Budget").innerText = p1Stats.budget;
+        document.getElementById("statP2Minions").innerText = p2Stats.count;
+        document.getElementById("statP2HP").innerText = p2Stats.hp;
+        document.getElementById("statP2Budget").innerText = p2Stats.budget;
+
+        document.getElementById("winReason").innerText = reason;
+        const winnerText = document.getElementById("winnerText");
+
+        if (winnerNum === 1) {
+            winnerText.innerText = "🏆 PLAYER 1 WINS!";
+            winnerText.style.color = "#4ade80";
+        } else if (winnerNum === 2) {
+            winnerText.innerText = "🏆 PLAYER 2 WINS!";
+            winnerText.style.color = "#f87171";
+        } else {
+            winnerText.innerText = "🤝 IT'S A TIE!";
+            winnerText.style.color = "#94a3b8";
+        }
+
+        showScreen('endgameScreen');
+    }
+
+    function checkEndgameConditions() {
+        const p1Stats = getPlayerStats(1);
+        const p2Stats = getPlayerStats(2);
+
+        if (turn > 2) {
+            if (p1Stats.count === 0 && p2Stats.count > 0) return triggerEndgame(2, "Player 1 has no minions left.");
+            if (p2Stats.count === 0 && p1Stats.count > 0) return triggerEndgame(1, "Player 2 has no minions left.");
+            if (p1Stats.count === 0 && p2Stats.count === 0) return triggerEndgame(0, "Both players wiped out!");
+        }
+
+        let currentRound = Math.ceil(turn / 2);
+        if (currentRound > maxTurnsConfig) {
+            if (p1Stats.count !== p2Stats.count) return triggerEndgame(p1Stats.count > p2Stats.count ? 1 : 2, "Turn limit reached. Decided by Minion count.");
+            if (p1Stats.hp !== p2Stats.hp) return triggerEndgame(p1Stats.hp > p2Stats.hp ? 1 : 2, "Turn limit reached. Decided by Total HP.");
+            if (p1Stats.budget !== p2Stats.budget) return triggerEndgame(p1Stats.budget > p2Stats.budget ? 1 : 2, "Turn limit reached. Decided by Remaining Budget.");
+            return triggerEndgame(0, "Turn limit reached. Exact Tie!");
+        }
+    }
+
+    function endTurn() {
+        currentPlayer = currentPlayer === 1 ? 2 : 1;
+        turn++;
+        let playerTurnCount = Math.ceil(turn / 2);
+
+        // --- ระบบเงินประจำเทิร์น & ดอกเบี้ย ---
+        // เช็คเงื่อนไข: แจกเงินรายเทิร์นเฉพาะ "รอบที่ 2 เป็นต้นไป" เท่านั้น (รอบแรกใช้เงินต้น 1000)
+        if (playerTurnCount > 1) {
+            budgets[currentPlayer] += turnBudgetConfig;
+
+            let m = budgets[currentPlayer];
+            if (m >= 1) {
+                // สูตรคำนวณตามสเปคเป๊ะๆ: r = b * log10(m) * ln(t)
+                let r = baseInterestPct * Math.log10(m) * Math.log(playerTurnCount);
+                let interest = (m * r) / 100;
+                budgets[currentPlayer] += interest;
+            }
+        }
+
+        // ห้ามเกินลิมิต
+        if (budgets[currentPlayer] > maxBudgetConfig) {
+            budgets[currentPlayer] = maxBudgetConfig;
+        }
+
+        // ปัดเศษทิ้งเพื่อให้แสดงผลบนหน้า UI ไม่รก
+        budgets[currentPlayer] = Math.floor(budgets[currentPlayer]);
+        // ---------------------------------
 
         if(selectedHex) selectedHex.classList.remove("selected");
 
-        selectedHex=hex;
+        buyMode = false;
+        hasBoughtHexThisTurn = false;
+        hasSpawnedMinionThisTurn = false;
 
-        hex.classList.add("selected");
+        const buyBtn = document.getElementById("buyHexBtn");
+        buyBtn.style.background = "linear-gradient(145deg, #6366f1, #4f46e5)";
+        buyBtn.style.opacity = "1";
 
-    }
+        document.getElementById("spawnBtn").style.opacity = "1";
 
-    function spawnMinion(){
-
-        if(!selectedHex) return;
-
-        if(selectedHex.classList.contains("p1") || selectedHex.classList.contains("p2")){
-
-            alert("Hex already occupied!");
-
-            return;
-
+        // บันทึก Log การเปลี่ยนเทิร์น (ให้โชว์คำว่า Round เฉพาะตอนสลับกลับมาที่ Player 1)
+        if (currentPlayer === 1) {
+            logEvent(`--- Round ${playerTurnCount} ---`, "sys");
         }
-
-        const row=parseInt(selectedHex.dataset.row);
-        const col=parseInt(selectedHex.dataset.col);
-
-        if(currentPlayer===1 && !(row<2 && col<3)){
-
-            alert("Player 1 must spawn in green zone!");
-
-            return;
-
-        }
-
-        if(currentPlayer===2 && !(row>5 && col>4)){
-
-            alert("Player 2 must spawn in red zone!");
-
-            return;
-
-        }
-
-        if(budgets[currentPlayer]<spawnCost){
-
-            alert("Not enough budget!");
-
-            return;
-
-        }
-
-        budgets[currentPlayer]-=spawnCost;
-
-        selectedHex.classList.add(currentPlayer===1?"p1":"p2");
-
-        selectedHex.textContent="HP 10";
-
-        selectedHex.classList.remove("selected");
-
-        selectedHex=null;
+        logEvent(`Player ${currentPlayer}'s Turn`, currentPlayer);
 
         updateUI();
-
+        checkEndgameConditions();
     }
 
-    function endTurn(){
+    function updateUI() {
+        const playerSpan = document.getElementById("player");
+        playerSpan.textContent = currentPlayer;
+        // เปลี่ยนสีข้อความตามผู้เล่น
+        playerSpan.className = currentPlayer === 1 ? "text-p1" : "text-p2";
 
-        currentPlayer=currentPlayer===1?2:1;
-
-        turn++;
-
-        updateUI();
-
+        document.getElementById("turn").textContent = Math.ceil(turn / 2);
+        document.getElementById("budget").textContent = budgets[currentPlayer];
     }
-
-    function updateUI(){
-
-        document.getElementById("player").textContent=currentPlayer;
-
-        document.getElementById("turn").textContent=turn;
-
-        document.getElementById("budget").textContent=budgets[currentPlayer];
-
-    }
-
 </script>
-
 </body>
 </html>
