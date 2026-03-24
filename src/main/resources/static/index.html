@@ -257,24 +257,6 @@
     <button onclick="showScreen('startScreen')">Back</button>
 </div>
 
-<div id="joinRoomScreen" class="screen">
-    <h1>Multiplayer</h1>
-    <div class="card" style="width: 320px; text-align: center;">
-        <h3 style="margin-top: 0; color: #fbbf24;">Join or Create Room</h3>
-        <p style="font-size: 13px; color: #cbd5f5;">Enter a Room Code to join your friend, or create a new room.</p>
-
-        <input type="text" id="roomCodeInput" placeholder="Enter Room Code..." style="width: 85%; text-align: center; background: rgba(0,0,0,0.3); color: white; padding: 10px; border: 1px solid #334155; margin-bottom: 15px;">
-
-        <button onclick="enterRoom('join')" style="width: 90%;">Join Room</button>
-        <div style="margin: 10px 0; color: #64748b; font-size: 12px; display: flex; align-items: center; justify-content: center;">
-            <hr style="flex: 1; border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 0 10px;"> OR <hr style="flex: 1; border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 0 10px;">
-        </div>
-        <button onclick="enterRoom('create')" style="width: 90%; background: linear-gradient(145deg, #10b981, #059669);">Create New Room</button>
-    </div>
-    <br>
-    <button onclick="showScreen('modeScreen')">Back</button>
-</div>
-
 <div id="setupScreen" class="screen">
     <h1>Game Setup</h1>
     Number of Minion Types:
@@ -406,27 +388,7 @@ while (3 - m) {
 
     function selectMode(mode) {
         selectedGameMode = mode;
-        if (mode === 'pvp') {
-            showScreen('joinRoomScreen');
-        } else {
-            goSetup();
-        }
-    }
-
-    function enterRoom(action) {
-        const roomCode = document.getElementById("roomCodeInput").value.trim();
-
-        if (action === 'join') {
-            if (!roomCode) {
-                alert("Please enter a room code to join.");
-                return;
-            }
-            alert(`Joined Room successfully: ${roomCode}`);
-        } else if (action === 'create') {
-            const genCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-            alert(`Room Created! Your Room Code is: ${genCode}`);
-        }
-
+        // ข้ามหน้า Join Room ไปหน้า Setup ได้เลยทุกโหมด
         goSetup();
     }
 
@@ -435,11 +397,8 @@ while (3 - m) {
     }
 
     function goBackFromSetup() {
-        if (selectedGameMode === 'pvp') {
-            showScreen('joinRoomScreen');
-        } else {
-            showScreen('modeScreen');
-        }
+        // ให้กลับไปหน้า Mode Screen เสมอ
+        showScreen('modeScreen');
     }
 
     function renderMinionForms() {
@@ -583,7 +542,7 @@ while (3 - m) {
 
         document.getElementById("logContent").innerHTML = "";
 
-        const modeText = selectedGameMode === 'pvp' ? 'Player vs Player (Online)' : (selectedGameMode === 'pve' ? 'Player vs Bot' : 'Bot vs Bot');
+        const modeText = selectedGameMode === 'pvp' ? 'Player vs Player' : (selectedGameMode === 'pve' ? 'Player vs Bot' : 'Bot vs Bot');
         logEvent(`Mode: ${modeText}`, "sys");
         logEvent("Match Started! Setup Phase", "sys");
         logEvent("--- Round 1 ---", "sys");
