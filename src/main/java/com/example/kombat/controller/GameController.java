@@ -1,12 +1,15 @@
 package com.example.kombat.controller;
 
 import com.example.kombat.dto.*;
+import com.example.kombat.engine.Bot;
 import com.example.kombat.engine.GameConfig;
 import com.example.kombat.engine.GameRuleException;
 import com.example.kombat.engine.GameState;
 import com.example.kombat.model.GameResponse;
 import com.example.kombat.model.GameRoom;
 import com.example.kombat.model.RoomRequest;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
@@ -14,6 +17,9 @@ import org.springframework.stereotype.Controller;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * รับคำขอจากหน้าเว็บผ่าน STOMP แล้วส่งให้ GameState ตัดสิน
@@ -30,9 +36,24 @@ public class GameController {
     private final GameConfig config;
     private final Map<String, GameRoom> rooms = new ConcurrentHashMap<>();
 
-    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config) {
+    // เทิร์นของบอทรันบน thread แยก โดยหน่วงเวลาให้ผู้เล่นดูทัน
+    private final long botDelayMs;
+    private final ScheduledExecutorService botExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "kombat-bot");
+        t.setDaemon(true);
+        return t;
+    });
+
+    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config,
+                          @Value("${kombat.bot-delay-ms:800}") long botDelayMs) {
         this.messagingTemplate = messagingTemplate;
         this.config = config;
+        this.botDelayMs = botDelayMs;
+    }
+
+    @PreDestroy
+    void shutdownBots() {
+        botExecutor.shutdownNow();
     }
 
     // ===================== ห้อง / setup =====================
@@ -109,6 +130,35 @@ public class GameController {
         GameState gs = room.startGame(config, kinds);
         send(room.getId(), GameStateResponse.of(gs, "START_MATCH",
                 "Match started! Setup: each player places one free minion."));
+        scheduleBotIfNeeded(room);
+    }
+
+    // ===================== บอท (solitaire / auto) =====================
+
+    /** ถ้าตอนนี้เป็นเทิร์นของบอท ให้ตั้งเวลาเล่น 1 เทิร์น (เรียกภายใต้ lock ของห้อง) */
+    private void scheduleBotIfNeeded(GameRoom room) {
+        GameState gs = room.getGame();
+        if (gs == null || gs.isOver() || room.isBotTurnScheduled()) return;
+        if (!room.isBot(gs.numberOf(gs.getCurrentPlayer()))) return;
+        room.setBotTurnScheduled(true);
+        botExecutor.schedule(() -> runBotTurn(room), botDelayMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void runBotTurn(GameRoom room) {
+        synchronized (room) {
+            room.setBotTurnScheduled(false);
+            GameState gs = room.getGame();
+            if (gs == null || gs.isOver() || !room.isBot(gs.numberOf(gs.getCurrentPlayer()))) return;
+            try {
+                String message = Bot.playTurn(gs, gs.getCurrentPlayer(), room.getRandom());
+                send(room.getId(), GameStateResponse.of(gs, "UPDATE_STATE", message));
+            } catch (RuntimeException e) {
+                // ไม่ควรเกิด (บอทเช็กกติกาก่อนทำ) ถ้าเกิดให้หยุดบอทของห้องนี้ ไม่ให้วนซ้ำ
+                System.out.println("⚠️ Bot turn failed in room " + room.getId() + ": " + e.getMessage());
+                return;
+            }
+            scheduleBotIfNeeded(room);
+        }
     }
 
     // ===================== ระหว่างเกม =====================
@@ -148,8 +198,10 @@ public class GameController {
             GameState gs = room.getGame();
             try {
                 if (gs == null) throw new GameRuleException("The match has not started yet.");
+                if (room.isBot(req.player())) throw new GameRuleException("Player " + req.player() + " is controlled by the bot.");
                 String message = action.apply(gs);
                 send(room.getId(), GameStateResponse.of(gs, "UPDATE_STATE", message));
+                scheduleBotIfNeeded(room);
             } catch (GameRuleException e) {
                 sendError(room.getId(), req.player(), e.getMessage());
             }

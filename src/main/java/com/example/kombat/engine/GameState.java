@@ -205,6 +205,26 @@ public class GameState {
         if (p != currentPlayer) throw new GameRuleException("It's not your turn.");
     }
 
+    /** ช่อง spawn ของผู้เล่นที่ยังว่างอยู่ {row, col} */
+    public List<int[]> freeSpawnHexes(Player p){
+        List<int[]> result = new ArrayList<>();
+        int n = board.getSize();
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++)
+                if (spawnableOwner[r][c] == p && board.isEmpty(r, c)) result.add(new int[]{r, c});
+        return result;
+    }
+
+    /** ช่องที่ผู้เล่นซื้อได้ตามกติกา (ยังไม่มีเจ้าของ และติดกับพื้นที่ spawn ของตัวเอง) {row, col} */
+    public List<int[]> purchasableHexes(Player p){
+        List<int[]> result = new ArrayList<>();
+        int n = board.getSize();
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++)
+                if (spawnableOwner[r][c] == null && isAdjacentToOwnSpawnable(p, r, c)) result.add(new int[]{r, c});
+        return result;
+    }
+
     private boolean isAdjacentToOwnSpawnable(Player p, int r, int c){
         for (Direction d : Direction.values()) {
             int[] n = d.step(r, c);

@@ -10,6 +10,7 @@ import com.example.kombat.language.parser.Parser;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
 /**
@@ -30,6 +31,8 @@ public class GameRoom {
     private boolean guestJoined = false;
     private List<KindDTO> proposedKinds = null;   // duel: ผู้เล่น 1 เสนอ รอผู้เล่น 2 ยืนยัน
     private GameState game = null;
+    private boolean botTurnScheduled = false;     // กันการตั้งเวลาเทิร์นบอทซ้ำ
+    private final Random random = new Random();    // การสุ่มของบอทในห้องนี้
 
     public GameRoom(String id, Mode mode) {
         this.id = id;
@@ -103,4 +106,7 @@ public class GameRoom {
     public List<KindDTO> getProposedKinds() { return proposedKinds; }
     public void setProposedKinds(List<KindDTO> proposedKinds) { this.proposedKinds = proposedKinds; }
     public GameState getGame() { return game; }
+    public boolean isBotTurnScheduled() { return botTurnScheduled; }
+    public void setBotTurnScheduled(boolean botTurnScheduled) { this.botTurnScheduled = botTurnScheduled; }
+    public Random getRandom() { return random; }
 }
