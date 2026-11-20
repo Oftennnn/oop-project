@@ -121,7 +121,7 @@ class StrategyLanguageTest {
 
     @Test
     void defaultFrontendStrategyParses() throws IOException {
-        String html = Files.readString(Path.of("src/main/resources/static/index.html"));
+        String html = Files.readString(Path.of("src/main/resources/static/js/game.js"));
         int start = html.indexOf("const defaultStrategy =");
         int open = html.indexOf('`', start);
         int close = html.indexOf('`', open + 1);
