@@ -119,14 +119,42 @@ class StrategyLanguageTest {
         assertThat(checked).isEqualTo(10);
     }
 
+    /** กลยุทธ์เริ่มต้นที่หน้าเว็บใช้จริง (อ่านจาก js/game.js) */
+    private static String defaultFrontendStrategy() throws IOException {
+        String js = Files.readString(Path.of("src/main/resources/static/js/game.js"));
+        int start = js.indexOf("const defaultStrategy =");
+        int open = js.indexOf('`', start);
+        int close = js.indexOf('`', open + 1);
+        return js.substring(open + 1, close);
+    }
+
     @Test
     void defaultFrontendStrategyParses() throws IOException {
-        String html = Files.readString(Path.of("src/main/resources/static/js/game.js"));
-        int start = html.indexOf("const defaultStrategy =");
-        int open = html.indexOf('`', start);
-        int close = html.indexOf('`', open + 1);
-        String script = html.substring(open + 1, close);
-        new Parser(script).parseStrategy(); // ต้องไม่ throw
+        new Parser(defaultFrontendStrategy()).parseStrategy(); // ต้องไม่ throw
+    }
+
+    @Test
+    void defaultStrategyDoesNotLeaveMinionsStuckOnTheEdges() throws IOException {
+        String script = defaultFrontendStrategy();
+        // ไม่มีศัตรูอยู่ในแนวสายตา: P1 อยู่ขอบบน, P2 อยู่ขอบล่าง (คนละคอลัมน์ ไม่เห็นกัน)
+        Minion[] top = { spawn(p1, "A", 0, 0), spawn(p1, "A", 0, 2), spawn(p1, "A", 0, 4) };
+        Minion bottom = spawn(p2, "A", 7, 7);
+        for (int turn = 0; turn < 6; turn++) {
+            for (Minion m : top) run(m, script);
+            run(bottom, script);
+        }
+        // ต้องออกจากขอบแล้วไปอยู่แถวกลางกระดาน (สเปคแถว 3-6 => 0-based 2-5)
+        for (Minion m : top) assertThat(m.getRow()).as("P1 minion row").isBetween(2, 5);
+        assertThat(bottom.getRow()).as("P2 minion row").isBetween(2, 5);
+    }
+
+    @Test
+    void defaultStrategyShootsAnAdjacentEnemy() throws IOException {
+        Minion me = spawn(p1, "A", 4, 4);
+        Minion enemy = spawn(p2, "A", 3, 4); // ทิศ up ระยะ 1 => opponent = 11
+        run(me, defaultFrontendStrategy());
+        assertThat(enemy.getHP()).isEqualTo(100 - 20); // shoot up 20, defense 0
+        assertThat(me.getRow()).isEqualTo(4);           // ยิง ไม่เดิน
     }
 
     // ---------------- arithmetic ----------------

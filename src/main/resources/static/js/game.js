@@ -55,8 +55,22 @@ if (target) then {
         }
     } else done
 } else {
-    # หากไม่พบศัตรู ให้เดินขึ้น (move up) เพื่อลาดตระเวนหา
-    if (Budget - 1) then move up else done  }
+    # หากไม่พบศัตรู ให้เดินเข้ากลางกระดาน แล้วเดินสุ่มเพื่อลาดตระเวนหา
+    # (ถ้าเดินขึ้นอย่างเดียว มินเนี่ยนของ Player 1 ที่อยู่ขอบบนจะติดอยู่กับที่)
+    if (Budget - 1) then {
+        if (row - 5) then move up
+        else if (4 - row) then move down
+        else {
+            d = random % 6
+            if (d - 4) then move upleft else
+            if (d - 3) then move downleft else
+            if (d - 2) then move down else
+            if (d - 1) then move downright else
+            if (d) then move upright else
+            move up
+        }
+    } else done
+}
     `;
 
     // กลยุทธ์ของแต่ละชนิด (index 1..5) เริ่มต้นเป็น defaultStrategy
@@ -193,6 +207,7 @@ if (target) then {
             case "ERROR":
                 // Server ปฏิเสธคำสั่ง (ผิดกติกา) แสดงเฉพาะคนที่ส่งคำสั่งนั้น
                 if (selectedGameMode !== 'pvp' || res.player === myPlayerNumber) {
+                    if (state) updateUI();   // คืนสถานะปุ่ม (เช่น End Turn) หลังถูกปฏิเสธ
                     alert(res.message);
                     if (setupStage === 'sent' && !state) {   // ส่ง setup แล้วถูกปฏิเสธ ให้แก้ใหม่
                         setupStage = 'edit';
@@ -564,6 +579,12 @@ if (target) then {
         }
 
         document.getElementById("spawnBtn").style.opacity = canSpawn() ? "1" : "0.5";
+
+        // ปุ่มจบเทิร์นกดได้เฉพาะตอนเป็นเทิร์นของเรา
+        const endTurnBtn = document.getElementById("endTurnBtn");
+        endTurnBtn.disabled = !isMyTurn();
+        endTurnBtn.style.opacity = isMyTurn() ? "1" : "0.5";
+        endTurnBtn.style.pointerEvents = isMyTurn() ? "" : "none"; // ไม่ลอยขึ้นตอน hover เมื่อกดไม่ได้
     }
 
     function createBoard() {
@@ -688,8 +709,11 @@ if (target) then {
 
     function endTurn() {
         if (!state) return;
+        const endTurnBtn = document.getElementById("endTurnBtn");
+        if (endTurnBtn.disabled && isMyTurn()) return;  // ส่งไปแล้ว กำลังรอ Server (กดซ้ำ)
         if (!isMyTurn()) return alert("It's not your turn.");
         buyMode = false;
+        endTurnBtn.disabled = true; // กันกดซ้ำระหว่างรอ Server
         send("/app/end-turn", { roomId: currentRoomId, player: controlledPlayer() });
     }
 

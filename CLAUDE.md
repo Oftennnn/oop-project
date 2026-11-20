@@ -43,6 +43,9 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
 - Duel setup is shared: P1 configures kinds, P2 sees them read-only and confirms.
 - The free setup spawn counts toward `max_spawns`.
 - No action command ends a minion's evaluation by itself; players use `done` (coding game).
+- Strategy execution follows the spec: a player's minions run right after THAT player ends their turn (not both sides together at the end of a round). The user considered "run both together" and chose to keep the spec order.
+- The End Turn button is disabled and dimmed (opacity 0.5, like Spawn/Buy Hex) when it isn't your turn, and while an End Turn request is pending.
+- Default strategy (in `js/game.js`): with no visible enemy, walk to the middle rows, then wander randomly (it used to always `move up`, which left Player 1's minions stuck on the top edge).
 - Bot: buy a random adjacent hex only when its spawn hexes are full (and spawns remain); spawn a random kind on a random free spawn hex when affordable (free in setup); then end turn.
 
 ## Interpretations (spec is silent; change if the user disagrees)
