@@ -6,15 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class BlockNode implements Node {
+    private final List<Node> statements = new ArrayList<>();
 
-    List<Node> list=new ArrayList<>();
+    public void add(Node n) {
+        statements.add(n);
+    }
 
-    public void add(Node n){ list.add(n); }
-
-    public int eval(Evaluator e){
-        for(Node n:list){
-            n.eval(e);
-            if(e.stop) break;
+    public long eval(Evaluator e) {
+        for (Node n : statements) {
+            n.eval(e); // done / หารศูนย์ จะกระโดดออกผ่าน Evaluator.halt()
         }
         return 0;
     }

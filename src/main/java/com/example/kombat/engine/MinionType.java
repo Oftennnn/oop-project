@@ -1,27 +1,25 @@
 package com.example.kombat.engine;
 
+/**
+ * ชนิดมินเนี่ยน (ตกลงกันตอน setup และเปลี่ยนไม่ได้ระหว่างเกม)
+ * สเปค: แต่ละชนิดมีชื่อ, defense factor (จำนวนเต็ม) และกลยุทธ์
+ * HP เริ่มต้นมาจาก init_hp ใน config ไม่ใช่จากชนิด
+ */
 public class MinionType {
 
-    private String name;
-    private int hp;
-    private int damage;
+    private final String name;
+    private final long defense;
 
-    public MinionType(String name,int hp,int damage){
-
+    public MinionType(String name, long defense) {
         this.name = name;
-        this.hp = hp;
-        this.damage = damage;
+        this.defense = defense;
     }
 
-    public String getName(){
+    public String getName() {
         return name;
     }
 
-    public int getHp(){
-        return hp;
-    }
-
-    public int getDamage(){
-        return damage;
+    public long getDefense() {
+        return defense;
     }
 }

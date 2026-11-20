@@ -1,6 +1,5 @@
 package com.example.kombat.controller;
 
-import com.example.kombat.dto.GameStateResponse;
 import com.example.kombat.dto.MoveDTO;
 import com.example.kombat.engine.*;
 import com.example.kombat.model.GameResponse;
@@ -10,6 +9,9 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -18,39 +20,78 @@ public class GameController {
 
     private final SimpMessagingTemplate messagingTemplate;
 
+    // ค่าตั้งค่าเกมจากไฟล์ config (โหลดครั้งเดียวตอนเริ่มเซิร์ฟเวอร์)
+    private final GameConfig config;
+
     // เก็บสถานะเกม (Engine)
-    private Map<String, GameState> gameRooms = new ConcurrentHashMap<>();
+    private final Map<String, GameState> gameRooms = new ConcurrentHashMap<>();
 
     // เก็บสถานะห้อง (Host=1, Guest=2)
-    private Map<String, Integer> rooms = new ConcurrentHashMap<>();
+    private final Map<String, Integer> rooms = new ConcurrentHashMap<>();
 
     @Autowired
-    public GameController(SimpMessagingTemplate messagingTemplate) {
+    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config) {
         this.messagingTemplate = messagingTemplate;
+        this.config = config;
     }
 
     // ฟังก์ชันสำหรับส่งสถานะเกมอัปเดตไปให้ผู้เล่นทุกคนในห้อง
     private void broadcastGameState(String roomId, GameState gs, String actionMessage) {
-        // เตรียมข้อมูลพื้นฐาน
-        java.util.Map<String, Object> response = new java.util.HashMap<>();
+        Map<String, Object> response = new HashMap<>();
         response.put("status", "UPDATE_STATE");
-        response.put("p1Budget", gs.getPlayer1().getBudget());
-        response.put("p2Budget", gs.getPlayer2().getBudget());
-        response.put("turn", gs.getTurn());
-        response.put("currentPlayer", (gs.getCurrentPlayer() == gs.getPlayer1()) ? 1 : 2);
         response.put("message", actionMessage);
 
-        // 🚨 หัวใจหลัก: กวาดมินเนี่ยนทุกคนส่งกลับไปให้หน้าเว็บวาดใหม่
-        java.util.List<java.util.Map<String, Object>> minionList = new java.util.ArrayList<>();
-        for (Minion m : gs.getPlayer1().getMinions()) {
-            minionList.add(java.util.Map.of("owner", 1, "type", m.getType().getName(), "hp", m.getHP(), "r", m.getRow(), "c", m.getCol()));
+        // งบเก็บเป็น double ภายใน แต่แสดงผลเป็นจำนวนเต็ม (ปัดลง)
+        response.put("p1Budget", (long) Math.floor(gs.getPlayer1().getBudget()));
+        response.put("p2Budget", (long) Math.floor(gs.getPlayer2().getBudget()));
+
+        int current = gs.numberOf(gs.getCurrentPlayer());
+        response.put("currentPlayer", current);
+        response.put("phase", gs.getPhase().name());
+        response.put("round", gs.getRound());
+        // TODO phase 6: หน้าเว็บยังคำนวณรอบจาก turn (ceil(turn/2)) จึงส่งเลขเทิร์นแบบนับรายผู้เล่นไว้ก่อน
+        response.put("turn", Math.max(0, gs.getRound() - 1) * 2 + current);
+        response.put("p1Turns", gs.getPlayer1().getTurnCount());
+        response.put("p2Turns", gs.getPlayer2().getTurnCount());
+        response.put("p1SpawnsLeft", gs.spawnsLeft(gs.getPlayer1()));
+        response.put("p2SpawnsLeft", gs.spawnsLeft(gs.getPlayer2()));
+        response.put("hasBoughtHex", gs.hasBoughtHexThisTurn());
+        response.put("hasSpawned", gs.hasSpawnedThisTurn());
+
+        // มินเนี่ยนทุกตัว ให้หน้าเว็บวาดใหม่
+        List<Map<String, Object>> minionList = new ArrayList<>();
+        for (Player p : List.of(gs.getPlayer1(), gs.getPlayer2())) {
+            for (Minion m : p.getMinions()) {
+                minionList.add(Map.of("owner", gs.numberOf(p), "type", m.getType().getName(),
+                        "hp", m.getHP(), "def", m.getDefense(), "r", m.getRow(), "c", m.getCol()));
+            }
         }
-        for (Minion m : gs.getPlayer2().getMinions()) {
-            minionList.add(java.util.Map.of("owner", 2, "type", m.getType().getName(), "hp", m.getHP(), "r", m.getRow(), "c", m.getCol()));
+        response.put("minions", minionList);
+
+        // พื้นที่ spawn ของแต่ละคน (รวมช่องที่ซื้อเพิ่ม)
+        List<Map<String, Object>> spawnable = new ArrayList<>();
+        int n = gs.getBoard().getSize();
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                Player owner = gs.getSpawnableOwner(r, c);
+                if (owner != null) spawnable.add(Map.of("r", r, "c", c, "owner", gs.numberOf(owner)));
+            }
         }
-        response.put("minions", minionList); // <--- ต้องมีบรรทัดนี้!
+        response.put("spawnable", spawnable);
+
+        response.put("gameOver", gs.isOver());
+        if (gs.isOver()) {
+            response.put("winner", gs.getWinner() == null ? 0 : gs.numberOf(gs.getWinner()));
+            response.put("reason", gs.getEndReason());
+        }
 
         messagingTemplate.convertAndSend("/topic/room/" + roomId, (Object) response);
+    }
+
+    /** แจ้งว่าผู้เล่นคนนี้ทำผิดกติกา (หน้าเว็บแสดงเฉพาะคนที่ทำ) */
+    private void sendError(String roomId, int playerNum, String message) {
+        messagingTemplate.convertAndSend("/topic/room/" + roomId,
+                (Object) Map.of("status", "ERROR", "player", playerNum, "message", message));
     }
 
     @MessageMapping("/create-room")
@@ -59,19 +100,17 @@ public class GameController {
         rooms.put(roomId, 1);
 
         // 🔥 สำคัญ: สร้าง GameState ทันทีที่มีการสร้างห้อง
-        GameConfig config = new GameConfig("default");
         GameState gs = new GameState(config);
 
-        // ลงทะเบียนตัวละครพื้นฐานไว้ล่วงหน้า
-        gs.registerMinionType(new MinionType("ธีรเดช", 100, 20));
-        gs.registerMinionType(new MinionType("คฑาวุธ", 100, 15));
-        gs.registerMinionType(new MinionType("ทศพล", 100, 20));
-        gs.registerMinionType(new MinionType("วัชราภรณ์", 100, 15));
-        gs.registerMinionType(new MinionType("กมลเนตร", 100, 20));
-
+        // ลงทะเบียนชนิดพื้นฐานไว้ล่วงหน้า (ชื่อ, defense factor จำนวนเต็ม)
+        // TODO phase 6: รับชนิด/defense/กลยุทธ์จากหน้า setup แทนค่าตายตัว
+        gs.registerMinionType(new MinionType("ธีรเดช", 3));
+        gs.registerMinionType(new MinionType("คฑาวุธ", 2));
+        gs.registerMinionType(new MinionType("ทศพล", 1));
+        gs.registerMinionType(new MinionType("วัชราภรณ์", 1));
+        gs.registerMinionType(new MinionType("กมลเนตร", 2));
 
         gameRooms.put(roomId, gs);
-        System.out.println("Room Created and GameState Initialized: " + roomId);
     }
 
     @MessageMapping("/join-room")
@@ -93,84 +132,75 @@ public class GameController {
 
     @MessageMapping("/end-turn")
     public void handleEndTurn(Map<String, Object> payload) {
-        String roomId = (String) payload.get("roomId");
-        int senderId = (int) payload.get("player");
-
+        String roomId = String.valueOf(payload.get("roomId"));
+        int playerNum = intOf(payload.get("player"));
         GameState gs = gameRooms.get(roomId);
+        if (gs == null) return;
 
-        if (gs != null) {
-            if (gs.getCurrentPlayer() == gs.getPlayer2()) {
-
-                // 🚨 1. รันของ Player 1 ก่อน
-                gs.executePlayerMinions(gs.getPlayer1());
-
-                // 🚨 2. รันของ Player 2 ตาม
-                gs.executePlayerMinions(gs.getPlayer2());
-
-                // 3. สลับเทิร์น (จะวนกลับไป P1 และนับ Turn++)
-                gs.nextTurn();
-
-                broadcastGameState(roomId, gs, "Round Finished! Both sides moved.");
-            } else {
-                // ถ้า Player 1 กดจบ แค่สลับไปเทิร์น Player 2 (ยังไม่ต้องรัน Strategy)
-                gs.nextTurn();
-                broadcastGameState(roomId, gs, "Player 1 finished. Waiting for Player 2.");
+        synchronized (gs) {
+            try {
+                gs.endTurn(gs.playerByNumber(playerNum));
+                String msg = gs.isOver() ? "Game over: " + gs.getEndReason()
+                        : "Player " + playerNum + " ended the turn. Player " + gs.numberOf(gs.getCurrentPlayer()) + "'s turn.";
+                broadcastGameState(roomId, gs, msg);
+            } catch (GameRuleException e) {
+                sendError(roomId, playerNum, e.getMessage());
             }
         }
     }
 
     @MessageMapping("/spawn-minion")
     public void handleSpawn(Map<String, Object> payload) {
-        String roomId = (String) payload.get("roomId");
-        int playerNum = (int) payload.get("player");
+        String roomId = String.valueOf(payload.get("roomId"));
+        int playerNum = intOf(payload.get("player"));
         String typeName = (String) payload.get("typeName");
-
-        // ดึงค่า hp กับ damage ที่เว็บส่งมา (ถ้าไม่ได้ส่งมา ให้เลือด 100 ดาเมจ 15)
-        int hp = payload.containsKey("hp") ? (int) payload.get("hp") : 100;
-        int damage = payload.containsKey("damage") ? (int) payload.get("damage") : 15;
-        int cost = payload.containsKey("cost") ? (int) payload.get("cost") : 0;
-
-        int r = (int) payload.get("r");
-        int c = (int) payload.get("c");
+        String strategy = (String) payload.get("strategy");
+        int r = intOf(payload.get("r"));
+        int c = intOf(payload.get("c"));
 
         GameState gs = gameRooms.get(roomId);
-        if (gs != null) {
-            Player player = (playerNum == 1) ? gs.getPlayer1() : gs.getPlayer2();
-            player.addBudget(-cost);
-            // เรียกใช้ spawnMinion ตัวใหม่ที่เราเพิ่งแก้ไป
-            Minion minion = gs.spawnMinion(player, typeName, hp, damage, r, c);
+        if (gs == null) return;
 
-            if (minion != null) {
-                String strategy = (String) payload.get("strategy");
-                if(strategy != null) {
-                    minion.setStrategy(strategy);
-                }
-                // สั่งให้หน้าเว็บวาดรูปใหม่ทันที
-                broadcastGameState(roomId, gs, "Player " + playerNum + " วาง " + typeName);
+        synchronized (gs) {
+            try {
+                // Server คิดค่าใช้จ่ายและเช็กกติกาเอง (ไม่เชื่อ cost/hp จากหน้าเว็บ)
+                gs.spawn(gs.playerByNumber(playerNum), typeName, strategy, r, c);
+                broadcastGameState(roomId, gs, "Player " + playerNum + " spawned " + typeName
+                        + " at (" + (r + 1) + ", " + (c + 1) + ")");
+            } catch (GameRuleException e) {
+                sendError(roomId, playerNum, e.getMessage());
             }
         }
     }
 
     @MessageMapping("/buy-hex")
     public void handleBuyHex(Map<String, Object> payload) {
-        // ... ดึง roomId, player, r, c ออกมา ...
-        String roomId = (String) payload.get("roomId");
-        int playerNum = (int) payload.get("player");
-        int r = (int) payload.get("r");
-        int c = (int) payload.get("c");
+        String roomId = String.valueOf(payload.get("roomId"));
+        int playerNum = intOf(payload.get("player"));
+        int r = intOf(payload.get("r"));
+        int c = intOf(payload.get("c"));
+
         GameState gs = gameRooms.get(roomId);
-        // ต้องมีบรรทัดนี้เพื่อหักเงินจริงๆ ในระบบ
-        if (gs != null) {
-            Player player = (playerNum == 1) ? gs.getPlayer1() : gs.getPlayer2();
-            player.addBudget(-50);
-            // ... แล้วสั่งเซฟว่าช่องนี้เป็นของใคร ...
-            broadcastGameState(roomId, gs, "อัปเดตของจริงแล้วเว้ย!");
+        if (gs == null) return;
+
+        synchronized (gs) {
+            try {
+                gs.buyHex(gs.playerByNumber(playerNum), r, c);
+                broadcastGameState(roomId, gs, "Player " + playerNum + " bought hex (" + (r + 1) + ", " + (c + 1) + ")");
+            } catch (GameRuleException e) {
+                sendError(roomId, playerNum, e.getMessage());
+            }
         }
     }
-
 
     @MessageMapping("/move-player")
     public void handleMove(MoveDTO move) {
         messagingTemplate.convertAndSend("/topic/room/" + move.getRoomId(), move);
+    }
+
+    /** ตัวเลขจาก JSON อาจมาเป็น Integer / Long / Double */
+    private static int intOf(Object o) {
+        if (o instanceof Number n) return n.intValue();
+        throw new GameRuleException("Missing number in request");
     }
 }

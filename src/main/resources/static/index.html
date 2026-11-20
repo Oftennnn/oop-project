@@ -325,10 +325,10 @@
         Turn : <span id="roundNumber">1</span><br>
         Player : <span id="player" class="text-p1">1</span><br>
         <div id="p1-area" class="budget-box">
-            P1 Budget : <span id="p1-budget-text">1000</span>
+            P1 Budget : <span id="p1-budget-text">-</span>
         </div>
         <div id="p2-area" class="budget-box" style="display: none;">
-            P2 Budget : <span id="p2-budget-text">1000</span>
+            P2 Budget : <span id="p2-budget-text">-</span>
         </div>
 
 
@@ -382,13 +382,12 @@
     let selectedGameMode = '';
 
     let budgets = {1: 0, 2: 0};
-    const spawnCost = 100;
-    const hexCost = 50;
-    const maxTurnsConfig = 15;
-    const maxSpawnsConfig = 32;
-    const turnBudgetConfig = 90;
-    const baseInterestPct = 5;
-    const maxBudgetConfig = 23456;
+    // ค่ากติกาทั้งหมดมาจาก Server (/api/config ← ไฟล์ config.txt) ห้าม hard-code ที่หน้าเว็บ
+    let gameConfig = null;
+    fetch('/api/config')
+        .then(r => r.json())
+        .then(cfg => { gameConfig = cfg; })
+        .catch(err => console.error("โหลด config จาก Server ไม่ได้", err));
 
     let buyMode = false;
     let hasBoughtHexThisTurn = false;
@@ -442,11 +441,12 @@ if (target) then {
     };
 
     const archetypes = [
-        { icon: "🐘", name: "ธีรเดช", def: "2.5", color: "#989898", desc: "Elephant" },
-        { icon: "🦈", name: "คฑาวุธ", def: "1.5", color: "#3b82f6", desc: "Shark" },
-        { icon: "🦅", name: "ทศพล", def: "0.5", color: "#9e4e14", desc: "Eagle" },
-        { icon: "🐆", name: "วัชราภรณ์", def: "1.0", color: "#f59e0b", desc: "Leopard" },
-        { icon: "🐉", name: "กมลเนตร", def: "2.0", color: "#64c808", desc: "Dragon" }
+        // defense factor เป็นจำนวนเต็ม (สเปคไม่ได้กำหนดว่าเป็นทศนิยม)
+        { icon: "🐘", name: "ธีรเดช", def: "3", color: "#989898", desc: "Elephant" },
+        { icon: "🦈", name: "คฑาวุธ", def: "2", color: "#3b82f6", desc: "Shark" },
+        { icon: "🦅", name: "ทศพล", def: "1", color: "#9e4e14", desc: "Eagle" },
+        { icon: "🐆", name: "วัชราภรณ์", def: "1", color: "#f59e0b", desc: "Leopard" },
+        { icon: "🐉", name: "กมลเนตร", def: "2", color: "#64c808", desc: "Dragon" }
     ];
 
     window.onload = () => {
@@ -466,24 +466,6 @@ if (target) then {
         }
     }
 
-    // function enterRoom(action) {
-    //     const roomCode = document.getElementById("roomCodeInput").value.trim();
-    //
-    //     if (action === 'join') {
-    //         if (!roomCode) {
-    //             alert("Please enter a room code to join.");
-    //             return;
-    //         }
-    //         alert(`Joined Room successfully: ${roomCode}`);
-    //     } else if (action === 'create') {
-    //         const genCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    //         alert(`Room Created! Your Room Code is: ${genCode}`);
-    //     }
-    //
-    //     goSetup();
-    // }
-
-
     let stompClient = null;
     let currentRoomId = null;
     let myPlayerNumber = 0; // บอกว่าเราคือ Player 1 หรือ 2
@@ -491,9 +473,7 @@ if (target) then {
     function connect() {
         const socket = new SockJS('/ws-game');
         stompClient = Stomp.over(socket);
-        stompClient.connect({}, function (frame) {
-            console.log('Connected: ' + frame);
-        });
+        stompClient.connect({}, function () {});
     }
     connect(); // เชื่อมต่อทันทีที่เปิดหน้าเว็บ
 
@@ -537,7 +517,6 @@ if (target) then {
         initRoomSubscription(currentRoomId);
 
         // 2. ส่งคำขอ Join ทันที
-        console.log("Attempting to join room:", currentRoomId);
         stompClient.send("/app/join-room", {}, JSON.stringify({
             roomId: currentRoomId,
             player: 2
@@ -636,7 +615,6 @@ if (target) then {
             if (formContainer) {
                 formContainer.style.display = 'none';
             }
-            console.log("P1: Local UI Updated to Waiting State");
         }
     }
 
@@ -665,48 +643,20 @@ if (target) then {
             waitingBox.style.display = 'block'; // เปิดหน้าจอรอ
             formContainer.style.display = 'none'; // ซ่อนฟอร์มตัวเอง
             waitingText.innerText = "Player 2 is setting up... Please wait.";
-            console.log("P1 กำลังรอ P2 setup ต่อ...");
-        }
-    }
-
-    // แยกฟังก์ชันออกมาให้จัดการง่ายขึ้น
-    function handleP1FinishedUI(res) {
-        const waitingBox = document.getElementById('setupWaitingMessage');
-        const formContainer = document.getElementById('setupFormContainer');
-        const readyBtn = document.getElementById('setupReadyBtn');
-        const startBtn = document.getElementById('startMatchBtn');
-
-        if (myPlayerNumber === 2) {
-            // Player 2: ปลดล็อกหน้าจอ
-            if (waitingBox) waitingBox.style.display = 'none';
-            if (formContainer) {
-                formContainer.style.display = 'block';
-                renderMinionForms(); // วาดฟอร์มให้ P2
-            }
-            if (readyBtn) readyBtn.style.display = 'none';
-            if (startBtn) startBtn.style.display = 'inline-block';
-
-            alert("Player 1 finished! Now it's your turn.");
-        } else {
-            // Player 1: เปลี่ยนเป็นหน้าจอรอ P2
-            if (waitingBox) {
-                waitingBox.style.display = 'block';
-                document.getElementById('waitingText').innerText = "Player 2 is setting up...";
-            }
-            if (formContainer) formContainer.style.display = 'none';
         }
     }
 
     // 1. ฟังก์ชันรับฟังข่าวสาร (ทำหน้าที่เหมือนกันทั้งสองเครื่อง)
     function initRoomSubscription(roomId) {
-        console.log("👂 เริ่มเปิดหูฟังที่ห้อง: " + roomId);
-
         stompClient.subscribe('/topic/room/' + roomId, function (message) {
             const res = JSON.parse(message.body);
-            console.log("ได้รับ Message สถานะ:", res.status);
 
             if (res.status === "START_SETUP") {
                 showScreen('setupScreen');
+            }
+            else if (res.status === "ERROR") {
+                // Server ปฏิเสธคำสั่ง (ผิดกติกา) แสดงเฉพาะคนที่ส่งคำสั่งนั้น
+                if (res.player === myPlayerNumber) alert(res.message);
             }
             else if (res.status === "INVALID_CODE") {
                 alert("รหัสห้องไม่ถูกต้อง!");
@@ -717,7 +667,6 @@ if (target) then {
                 handleSetupTransition(res); // ฟังก์ชันที่สลับหน้า Setup
             }
             else if (res.status === "START_MATCH") {
-                console.log("!!! เริ่มเกมพร้อมกัน !!!");
                 updateUI();
                 showScreen('gameScreen');
                 createBoard();
@@ -731,13 +680,15 @@ if (target) then {
                 currentPlayer = res.currentPlayer;
 
                 // 2. อัปเดต UI หน้าจอ
-                let playerTurnCount = Math.ceil(turn / 2);
                 if (res.message) logEvent(res.message, "sys");
                 updateUI();
                 // 3. 🚨 เรียกใช้ redrawBoard ตรงนี้เลยครับ! 🚨
                 if (res.minions) {
-                    console.log("กำลังวาดใหม่ด้วยข้อมูล:", res.minions);
                     redrawBoard(res.minions);
+                }
+                // Server เป็นคนตัดสินผลแพ้ชนะ
+                if (res.gameOver) {
+                    triggerEndgame(res.winner, res.reason);
                 }
             }
         });
@@ -761,7 +712,7 @@ if (target) then {
         container.innerHTML = "";
 
         for (let i = 1; i <= count; i++) {
-            let arch = archetypes[i-1] || { icon: "🤖", name: `Type ${i}`, def: "1.0", color: "#94a3b8", desc: "Minion พื้นฐาน" };
+            let arch = archetypes[i-1] || { icon: "🤖", name: `Type ${i}`, def: "1", color: "#94a3b8", desc: "Minion พื้นฐาน" };
             let savedName = localStorage.getItem(`minionName_${i}`) || arch.name;
             let savedDef = localStorage.getItem(`minionDef_${i}`) || arch.def;
 
@@ -782,7 +733,7 @@ if (target) then {
                 <input type="text" id="name-${i}" value="${savedName}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
 
                 <label style="font-size: 13px; color: #94a3b8;">Defense Factor:</label><br>
-                <input type="number" id="def-${i}" step="0.1" value="${savedDef}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
+                <input type="number" id="def-${i}" step="1" min="0" value="${savedDef}" style="width: 90%; background: rgba(0,0,0,0.3); color: white;" onchange="saveConfig(${i})"><br>
 
                 <div id="uploadBox-${i}" style="display:none; margin-top: 10px; background: rgba(0,0,0,0.4); padding: 10px; border-radius: 6px; border: 1px dashed #334155;">
                     <label style="font-size: 12px; color: #fbbf24;">Upload Custom Strategy (.txt):</label>
@@ -812,8 +763,6 @@ if (target) then {
             uploadBox.style.display = "none";
         }
     }
-
-    window.validStrategies = window.validStrategies || {};
 
     function handleFileUpload(event, index) {
         const file = event.target.files[0];
@@ -919,37 +868,11 @@ if (target) then {
     function startGame() {
         currentPlayer = 1;
         turn = 1;
-        budgets = {1: 1000, 2: 1000};
+        budgets = {1: gameConfig.initBudget, 2: gameConfig.initBudget};
         spawnCounts = {1: 0, 2: 0};
 
         hasBoughtHexThisTurn = false;
         hasSpawnedMinionThisTurn = false;
-
-        let finalP1Inventory = [];
-        let finalP2Inventory = [];
-        // เมื่อ P2 กดเริ่มเกม
-
-        // ดึงข้อมูลที่ตัวเองเพิ่งจัดเสร็จจากหน้าจอ (คุณอาจจะต้องเปลี่ยนชื่อตัวแปรให้ตรงกับที่คุณใช้เก็บข้อมูลหน้าจอ)
-        // สมมติว่าเก็บไว้ใน minionStrategies
-        const mySetupData = minionStrategies || [];
-        // 📍 ตรงนี้คือจุดที่รับข้อมูลมาจาก Java (Backend)
-
-
-        if (selectedGameMode === 'pvp') {
-            // โหมดออนไลน์: P2 เป็นคนกด Start ดังนั้น P1 คือคนที่ส่งมาฝากไว้ P2 คือคนจัดเอง
-            finalP1Inventory = typeof p1MinionsGlobal !== 'undefined' ? p1MinionsGlobal : [];
-            finalP2Inventory = mySetupData;
-        } else {
-            // โหมดสู้กับบอท หรือ บอทสู้กัน: เราคือ P1 และบอทคือ P2
-            finalP1Inventory = mySetupData;
-
-            // จัดทีมให้ Bot (ใส่ Default Strategies ไปเลย)
-            finalP2Inventory = [
-                defaultStrategy,
-                defaultStrategy,
-                defaultStrategy
-            ];
-        }
 
             const payload = {
                 roomId: currentRoomId,
@@ -1088,8 +1011,6 @@ if (target) then {
     }
 
     function toggleBuyMode() {
-        let playerTurnCount = Math.ceil(turn / 2);
-
         // --- ส่วนที่แก้ไข: เช็คว่าถ้าเป็นรอบที่ 1 ห้ามซื้อ Hex เด็ดขาด ---
         if (turn < 2) {
             alert("Setup Phase: You can only spawn your free minion. Buying hexes is not allowed yet!");
@@ -1126,9 +1047,9 @@ if (target) then {
             if (hex.classList.contains(enemyZoneClass) || hex.classList.contains("p1") || hex.classList.contains("p2")) return alert("Cannot buy this hex!");
             if (!isAdjacentToZone(hex, zoneClass)) return alert("Must buy hex adjacent to your existing zone!");
 
-            if (budgets[currentPlayer] < hexCost) return alert("Not enough budget!");
+            if (budgets[currentPlayer] < gameConfig.hexPurchaseCost) return alert("Not enough budget!");
 
-            budgets[currentPlayer] -= hexCost;
+            budgets[currentPlayer] -= gameConfig.hexPurchaseCost;
             hex.classList.add(zoneClass);
 
             hasBoughtHexThisTurn = true;
@@ -1174,8 +1095,8 @@ if (target) then {
             return;
         }
 
-        if (spawnCounts[currentPlayer] >= maxSpawnsConfig) {
-            alert(`Maximum limit reached! You cannot spawn more than ${maxSpawnsConfig} minions.`);
+        if (spawnCounts[currentPlayer] >= gameConfig.maxSpawns) {
+            alert(`Maximum limit reached! You cannot spawn more than ${gameConfig.maxSpawns} minions.`);
             return;
         }
 
@@ -1193,36 +1114,18 @@ if (target) then {
 
         let isFreeSpawn = (spawnCounts[currentPlayer] === 0);
 
-        // if (!isFreeSpawn && budgets[currentPlayer] < spawnCost) {
-        //     alert("Not enough budget!");
-        //     return;
-        // }
-
         // 2. ดึงข้อมูลมินเนี่ยนที่เลือก
         const selectedTypeIndex = parseInt(document.getElementById("spawnType").value);
         const arch = archetypes[selectedTypeIndex];
 
-        const safeRoomId = currentRoomId ? currentRoomId : "local_room";
-        // 🚨 3. ดึง Strategy (สมอง) ของตัวนี้ออกมาเตรียมไว้
-        // (เช็กชื่อตัวแปร minionStrategies ให้ตรงกับที่คุณใช้เก็บตอนหน้า Setup นะครับ)
-        let minionScript = "";
-        if (typeof minionStrategies !== 'undefined' && minionStrategies[selectedTypeIndex]) {
-            minionScript = minionStrategies[selectedTypeIndex];
-        } else {
-            minionScript = defaultStrategy; // ถ้าไม่มีให้ใช้ค่าเริ่มต้น
-        }
-
-        // 🚨 4. ส่งข้อมูลไปให้ Backend (Java) บันทึกลง GameState
+        // 🚨 3. ส่งข้อมูลไปให้ Backend (Java) บันทึกลง GameState
         const row = parseInt(selectedHex.dataset.row);
         const col = parseInt(selectedHex.dataset.col);
         const baseClassNames = ["ธีรเดช", "คฑาวุธ", "ทศพล","วัชราภรณ์","กมลเนตร"]; // เปลี่ยนชื่อให้ตรงกับคลาสใน Java ของคุณ
         const originalClassName = baseClassNames[selectedTypeIndex] || "ธีรเดช";
         const actualIndex = selectedTypeIndex + 1;
-        console.log("🔍 กำลังเช็ก Strategy ของ Index:", actualIndex);
-        console.log("📦 ข้อมูลใน minionStrategies ทั้งหมด:", minionStrategies);
-        console.log("📜 สคริปต์ที่จะถูกส่งไป:", minionStrategies[actualIndex]);
 
-        const costToDeduct = isFreeSpawn ? 0 : spawnCost;
+        const costToDeduct = isFreeSpawn ? 0 : gameConfig.spawnCost;
         const payload = {
             roomId: currentRoomId || "local_room",
             player: currentPlayer,
@@ -1235,16 +1138,6 @@ if (target) then {
 
         // ส่งข้อมูลผ่าน WebSocket
         stompClient.send("/app/spawn-minion", {}, JSON.stringify(payload));
-
-        // ---------------------------------------------------------
-        // ส่วนล่างนี้คือการอัปเดตหน้าจอ (UI) ของคุณ ทำงานเหมือนเดิม
-        // ---------------------------------------------------------
-
-        // if (!isFreeSpawn) {
-        //     budgets[currentPlayer] -= spawnCost;
-        // } else {
-        //     logEvent(`✨ Free Spawn Used!`, currentPlayer);
-        // }
 
         spawnCounts[currentPlayer]++;
         selectedHex.classList.add(currentPlayer === 1 ? "p1" : "p2");
@@ -1334,7 +1227,7 @@ if (target) then {
         }
 
         let currentRound = Math.ceil(turn / 2);
-        if (currentRound > maxTurnsConfig) {
+        if (currentRound > gameConfig.maxTurns) {
             if (p1Stats.count !== p2Stats.count) return triggerEndgame(p1Stats.count > p2Stats.count ? 1 : 2, "Turn limit reached. Decided by Minion count.");
             if (p1Stats.hp !== p2Stats.hp) return triggerEndgame(p1Stats.hp > p2Stats.hp ? 1 : 2, "Turn limit reached. Decided by Total HP.");
             if (p1Stats.budget !== p2Stats.budget) return triggerEndgame(p1Stats.budget > p2Stats.budget ? 1 : 2, "Turn limit reached. Decided by Remaining Budget.");
@@ -1419,37 +1312,6 @@ if (target) then {
             }
         });
     }
-    // ฟังก์ชันนี้จะทำงานเมื่อได้รับ Message จาก Server (UPDATE_STATE)
-    function onStateUpdate(payload) {
-        // payload คือก้อนข้อมูลที่ Server คำนวณมาให้แล้ว
-        budgets[1] = payload.p1Budget;
-        budgets[2] = payload.p2Budget;
-        turn = payload.turn;
-        currentPlayer = payload.currentPlayer;
-
-        // อัปเดตตัวเลขบนหน้าจอ
-        updateUI();
-
-        logEvent(`--- Round ${turn} ---`, "sys");
-        logEvent(`Player ${currentPlayer}'s Turn`, currentPlayer);
-    }
-
-    function placeMinionOnBoard(typeName, row, col,strategyIndex) {
-
-        // ดึงโค้ดที่ผู้เล่นอัปโหลด/ตรวจสอบไว้แล้ว ถ้าไม่มีให้ใช้ default
-        const minionScript = minionStrategies[strategyIndex] || defaultStrategy;
-
-        const payload = {
-            roomId: currentRoomId,
-            player: myPlayerNumber,
-            typeName: typeName,
-            r: row,
-            c: col,
-            strategy: minionScript // 👈 แนบสมองของมินเนี่ยนส่งไปให้ Java ด้วย!
-        };
-
-        stompClient.send("/app/spawn-minion", {}, JSON.stringify(payload));
-    }
     // ฟังก์ชันสำหรับล้างตัวเก่า แล้ววาดมินเนี่ยนลงช่องใหม่
     function redrawBoard(minionList) {
         // 1. ลบภาพมินเนี่ยนออกจากทุกช่องให้หมดก่อน
@@ -1494,7 +1356,6 @@ if (target) then {
         playerSpan.className = currentPlayer === 1 ? "text-p1" : "text-p2";
 
         document.getElementById("roundNumber").textContent = Math.ceil(turn / 2);
-        // document.getElementById("budget").textContent = budgets[currentPlayer];
     }
 </script>
 </body>

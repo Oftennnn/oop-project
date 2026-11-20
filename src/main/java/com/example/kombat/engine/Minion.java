@@ -1,71 +1,87 @@
 package com.example.kombat.engine;
 
+import com.example.kombat.language.ast.Node;
+import com.example.kombat.language.parser.Parser;
+
+import java.util.HashMap;
+import java.util.Map;
+
 public class Minion {
 
-    private MinionType type;
-    private int hp;
-
-    private Player owner;
-
+    private final MinionType type;
+    private final Player owner;
+    private long hp;
     private int row;
     private int col;
 
     private String strategy;
+    private Node program;                                   // ต้นไม้ที่ parse แล้ว (parse ครั้งเดียว)
+    private final Map<String, Long> locals = new HashMap<>(); // ตัวแปร local คงค่าข้ามเทิร์น
 
-    public Minion(MinionType type, Player owner, int r, int c){
-
+    public Minion(MinionType type, Player owner, long hp, int r, int c) {
         this.type = type;
         this.owner = owner;
-
-        this.hp = type.getHp();
+        this.hp = hp;
         this.row = r;
         this.col = c;
-
     }
 
     public void setStrategy(String script) {
         this.strategy = script;
+        this.program = null;
     }
 
     public String getStrategy() {
         return strategy;
     }
 
+    /** คืนกลยุทธ์ที่ parse แล้ว หรือ null ถ้าไม่มีสคริปต์ (syntax error จะ throw RuntimeException) */
+    public Node getProgram() {
+        if (program == null && strategy != null && !strategy.isBlank()) {
+            program = new Parser(strategy).parseStrategy();
+        }
+        return program;
+    }
 
-    public MinionType getType(){
+    public Map<String, Long> getLocals() {
+        return locals;
+    }
+
+    public MinionType getType() {
         return type;
     }
 
-    public int getHP(){
+    public long getDefense() {
+        return type.getDefense();
+    }
+
+    public long getHP() {
         return hp;
     }
 
-    public int getDamage(){
-        return type.getDamage();
+    public void setHP(long hp) {
+        this.hp = hp;
     }
 
-    public Player getOwner(){
+    public Player getOwner() {
         return owner;
     }
 
-    public int getRow(){
+    public int getRow() {
         return row;
     }
 
-    public int getCol(){
+    public int getCol() {
         return col;
     }
 
-    public void setPosition(int r,int c){
+    public void setPosition(int r, int c) {
         row = r;
         col = c;
     }
 
-    public void takeDamage(int d){
-        hp -= d;
-    }
-
-    public boolean isDead(){
-        return hp <= 0;
+    /** สเปค: HP น้อยกว่า 1 = ตาย */
+    public boolean isDead() {
+        return hp < 1;
     }
 }

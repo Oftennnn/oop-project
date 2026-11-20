@@ -1,37 +1,26 @@
 package com.example.kombat.language.ast;
 
+import com.example.kombat.engine.Direction;
 import com.example.kombat.language.evaluator.Evaluator;
 
+/** InfoExpression: opponent | ally | nearby <dir> */
 public class InfoNode implements Node {
 
-    String type;
-    String dir;
+    public enum Kind { OPPONENT, ALLY, NEARBY }
 
-    public InfoNode(String t,String d){
-        type=t;
-        dir=d;
+    private final Kind kind;
+    private final Direction dir; // ใช้เฉพาะ NEARBY
+
+    public InfoNode(Kind kind, Direction dir) {
+        this.kind = kind;
+        this.dir = dir;
     }
 
-    public int eval(Evaluator e){
-
-        switch(type){
-
-            case "budget":
-                return e.state.getBudget();
-
-            case "opponent":
-                return e.state.getOpponentDist();
-
-            case "nearby":
-                return e.state.nearby(dir);
-
-            case "ally":
-                return e.state.getAllyDist(); // mock
-
-            case "random":
-                return (int)(Math.random()*6);
-        }
-
-        return 0;
+    public long eval(Evaluator e) {
+        return switch (kind) {
+            case OPPONENT -> e.getState().opponent(e.getMinion());
+            case ALLY -> e.getState().ally(e.getMinion());
+            case NEARBY -> e.getState().nearby(e.getMinion(), dir);
+        };
     }
 }
