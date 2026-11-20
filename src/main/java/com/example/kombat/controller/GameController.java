@@ -8,6 +8,7 @@ import com.example.kombat.engine.GameState;
 import com.example.kombat.model.GameResponse;
 import com.example.kombat.model.GameRoom;
 import com.example.kombat.model.RoomRequest;
+import com.example.kombat.service.RoomRegistry;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -15,8 +16,6 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -34,7 +33,7 @@ public class GameController {
 
     private final SimpMessagingTemplate messagingTemplate;
     private final GameConfig config;
-    private final Map<String, GameRoom> rooms = new ConcurrentHashMap<>();
+    private final RoomRegistry rooms;
 
     // เทิร์นของบอทรันบน thread แยก โดยหน่วงเวลาให้ผู้เล่นดูทัน
     private final long botDelayMs;
@@ -44,10 +43,11 @@ public class GameController {
         return t;
     });
 
-    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config,
+    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config, RoomRegistry rooms,
                           @Value("${kombat.bot-delay-ms:800}") long botDelayMs) {
         this.messagingTemplate = messagingTemplate;
         this.config = config;
+        this.rooms = rooms;
         this.botDelayMs = botDelayMs;
     }
 

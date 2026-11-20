@@ -46,6 +46,8 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
 - Strategy execution follows the spec: a player's minions run right after THAT player ends their turn (not both sides together at the end of a round). The user considered "run both together" and chose to keep the spec order.
 - The End Turn button is disabled and dimmed (opacity 0.5, like Spawn/Buy Hex) when it isn't your turn, and while an End Turn request is pending.
 - Default strategy (in `js/game.js`): with no visible enemy, walk to the middle rows, then wander randomly (it used to always `move up`, which left Player 1's minions stuck on the top edge).
+- Refresh keeps you in your game: the page stores `{roomId, player, mode}` in `sessionStorage` (`kombatSession`, per tab) and uploaded strategies (`kombatStrategies`). On load it re-subscribes to the room, then reads `GET /api/rooms/{roomId}` (`RoomController`, `RoomSnapshot`) and returns to the waiting room, setup stage, game or end screen. Main Menu (`backToMainMenu`) and setup Back (`goBackFromSetup`) call `leaveRoom()`, which clears it. Unknown room (e.g. server restarted) -> start screen. Rooms live in the shared `service/RoomRegistry` bean.
+- `INVALID_CODE` / `ROOM_FULL` / `START_SETUP` are broadcast to the whole room; only a tab that is currently joining (`joinPending`) reacts, so the real P2 is not told "room full" when a third player tries to join.
 - Bot: buy a random adjacent hex only when its spawn hexes are full (and spawns remain); spawn a random kind on a random free spawn hex when affordable (free in setup); then end turn.
 
 ## Interpretations (spec is silent; change if the user disagrees)

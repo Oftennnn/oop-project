@@ -6,10 +6,14 @@
 
     // ค่ากติกาทั้งหมดมาจาก Server (/api/config ← ไฟล์ config.txt) ห้าม hard-code ที่หน้าเว็บ
     let gameConfig = null;
-    fetch('/api/config')
+    const configReady = fetch('/api/config')
         .then(r => r.json())
         .then(cfg => { gameConfig = cfg; })
         .catch(err => console.error("โหลด config จาก Server ไม่ได้", err));
+
+    // จำห้องที่อยู่ไว้ในแท็บนี้ (sessionStorage) เพื่อให้รีเฟรชแล้วกลับเข้าห้องเดิมได้
+    const SESSION_KEY = 'kombatSession';
+    const STRATEGIES_KEY = 'kombatStrategies';
 
     let selectedGameMode = '';   // 'pvp' (duel) | 'pve' (solitaire) | 'eve' (auto)
     const MODE_TO_SERVER = { pvp: 'duel', pve: 'solitaire', eve: 'auto' };
@@ -25,6 +29,7 @@
 
     let selectedHex = null;
     let buyMode = false;
+    let joinPending = false;     // กำลังขอเข้าห้อง (รอ START_SETUP / INVALID_CODE / ROOM_FULL)
 
     // โค้ดกลยุทธ์พื้นฐาน
     const defaultStrategy =
@@ -91,11 +96,98 @@ if (target) then {
         { icon: "🐉", name: "กมลเนตร", def: "2", color: "#64c808", desc: "Dragon" }
     ];
 
+    // กลยุทธ์ที่อัปโหลดไว้ในแท็บนี้ (กันหายตอนรีเฟรชระหว่าง setup)
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(STRATEGIES_KEY) || '{}');
+        Object.keys(saved).forEach(i => { if (typeof saved[i] === 'string') minionStrategies[i] = saved[i]; });
+    } catch (e) { /* ข้อมูลเสีย ใช้ค่าเริ่มต้น */ }
+
+    function setStrategy(index, text) {
+        minionStrategies[index] = text;
+        sessionStorage.setItem(STRATEGIES_KEY, JSON.stringify(minionStrategies));
+    }
+
     window.onload = () => {
-        if(document.getElementById("setupScreen").classList.contains("active")) {
+        if (!restoreSession() && document.getElementById("setupScreen").classList.contains("active")) {
             renderMinionForms();
         }
     };
+
+    // ===================== จำห้อง / กลับเข้าห้องหลังรีเฟรช =====================
+
+    function saveSession() {
+        if (!currentRoomId) return;
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+            roomId: currentRoomId, player: myPlayerNumber, mode: selectedGameMode
+        }));
+    }
+
+    // ออกจากห้อง (กด Back / Main Menu / เข้าห้องไม่สำเร็จ)
+    function leaveRoom() {
+        if (roomSubscription) {
+            roomSubscription.unsubscribe();
+            roomSubscription = null;
+        }
+        currentRoomId = null;
+        myPlayerNumber = 0;
+        state = null;
+        proposedKinds = null;
+        joinPending = false;
+        sessionStorage.removeItem(SESSION_KEY);
+    }
+
+    function backToMainMenu() {
+        leaveRoom();
+        location.reload();
+    }
+
+    /** ถ้าแท็บนี้เคยอยู่ในห้อง ให้กลับเข้าไปที่หน้าจอเดิม @return true ถ้ากำลังกลับเข้าห้อง */
+    function restoreSession() {
+        let sess = null;
+        try { sess = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch (e) { sess = null; }
+        if (!sess || !sess.roomId) return false;
+
+        selectedGameMode = sess.mode;
+        currentRoomId = sess.roomId;
+        myPlayerNumber = sess.player;
+
+        // ฟังห้องก่อน แล้วค่อยดึงสถานะ จะได้ไม่พลาดข้อความที่มาระหว่างนั้น
+        openRoom(sess.roomId, async () => {
+            let snap;
+            try {
+                const r = await fetch('/api/rooms/' + encodeURIComponent(sess.roomId));
+                if (!r.ok) throw new Error('room not found');
+                snap = await r.json();
+            } catch (e) {
+                leaveRoom();
+                showScreen('startScreen');
+                alert("ห้องเดิมไม่มีแล้ว (Server อาจถูกรีสตาร์ท) กรุณาเริ่มเกมใหม่");
+                return;
+            }
+            await configReady;
+
+            if (snap.state) {
+                // แมตช์เริ่มแล้ว (หรือจบแล้ว) => กลับไปหน้าเกม / หน้าสรุปผล
+                enterGameScreen(Object.assign({}, snap.state, { status: 'START_MATCH', message: null }));
+                logEvent(`Reconnected to room ${sess.roomId}`, "sys");
+                return;
+            }
+            if (selectedGameMode === 'pvp' && !snap.guestJoined) {
+                // Player 1 ยังรอเพื่อนเข้าห้อง
+                document.getElementById('roomCodeDisplay').innerText = sess.roomId;
+                showScreen('waitingScreen');
+                return;
+            }
+            if (selectedGameMode === 'pvp' && snap.proposedKinds) {
+                proposedKinds = snap.proposedKinds;
+                setupStage = (myPlayerNumber === 2) ? 'review' : 'sent';
+            } else {
+                setupStage = (selectedGameMode === 'pvp' && myPlayerNumber === 2) ? 'waiting' : 'edit';
+            }
+            showScreen('setupScreen');
+        });
+        return true;
+    }
 
     // ป้องกันข้อความจากผู้เล่นอีกฝั่ง (ชื่อ/กลยุทธ์) ถูกตีความเป็น HTML
     function escapeHtml(text) {
@@ -160,12 +252,14 @@ if (target) then {
         currentRoomId = code;
         myPlayerNumber = 2;
         setupStage = 'waiting';
+        joinPending = true;
         openRoom(code, () => send("/app/join-room", { roomId: code }));
     }
 
     // ฟังข้อความของห้อง (ครั้งเดียวต่อห้อง) แล้วค่อยส่งคำขอแรก
     let roomSubscription = null;
     function openRoom(roomId, afterSubscribe) {
+        saveSession();
         connected.then(() => {
             if (roomSubscription) roomSubscription.unsubscribe();
             roomSubscription = stompClient.subscribe('/topic/room/' + roomId, onRoomMessage);
@@ -178,14 +272,21 @@ if (target) then {
 
         switch (res.status) {
             case "START_SETUP":
+                if (myPlayerNumber === 2 && !joinPending) break; // คนอื่นเข้าห้อง ไม่เกี่ยวกับเรา
+                joinPending = false;
                 setupStage = (myPlayerNumber === 1) ? 'edit' : 'waiting';
                 showScreen('setupScreen');
                 break;
             case "INVALID_CODE":
+                if (!joinPending) break;
+                leaveRoom();
                 alert("รหัสห้องไม่ถูกต้อง!");
                 break;
             case "ROOM_FULL":
-                if (myPlayerNumber === 2 && !state) alert("ห้องนี้เต็มแล้ว!");
+                // ส่งถึงทุกคนในห้อง แต่มีผลเฉพาะคนที่กำลังขอเข้า
+                if (!joinPending) break;
+                leaveRoom();
+                alert("ห้องนี้เต็มแล้ว!");
                 break;
             case "KINDS_PROPOSED":
                 proposedKinds = res.kinds;
@@ -232,6 +333,7 @@ if (target) then {
     }
 
     function goBackFromSetup() {
+        leaveRoom(); // ออกจากห้อง รีเฟรชแล้วจะไม่กลับเข้ามาอีก
         if (selectedGameMode === 'pvp') {
             showScreen('joinRoomScreen');
         } else {
@@ -349,7 +451,7 @@ if (target) then {
         if (!file) {
             statusSpan.innerHTML = "⚠️ Reverted to Default Strategy";
             statusSpan.style.color = "#fbbf24"; // สีเหลือง
-            minionStrategies[index] = defaultStrategy;
+            setStrategy(index, defaultStrategy);
             previewBox.value = defaultStrategy;
             return;
         }
@@ -376,7 +478,7 @@ if (target) then {
 
                 // 3. เช็กผลลัพธ์
                 if (result.valid) {
-                    minionStrategies[index] = content;
+                    setStrategy(index, content);
                     statusSpan.innerHTML = `✅ Custom Loaded: ${escapeHtml(file.name)}`;
                     statusSpan.style.color = "#4ade80"; // สีเขียว
                     previewBox.value = content;
@@ -387,7 +489,7 @@ if (target) then {
 
                 } else {
                     // ถ้าโค้ดพัง (Syntax Error): ไม่บันทึก และแจ้งเตือน
-                    minionStrategies[index] = defaultStrategy;
+                    setStrategy(index, defaultStrategy);
                     statusSpan.innerHTML = `❌ Syntax Error: ไฟล์ ${escapeHtml(file.name)} ใช้ไม่ได้`;
                     statusSpan.style.color = "#ef4444"; // สีแดง
                     previewBox.value = `พบข้อผิดพลาดในสคริปต์:\n${result.error}\n\n------------------------\n\nโค้ดในไฟล์ของคุณ:\n${content}`;
