@@ -36,11 +36,20 @@ class GameRulesTest {
         newGame(new GameConfig()); // sample config ของสเปค
     }
 
+    /** spawn ด้วยกติกาจริง โดยใช้ชนิดที่มีกลยุทธ์ตามที่ให้ (null = ชนิด "A" ไม่มีกลยุทธ์) */
+    private Minion spawnWith(Player p, String strategy, int r, int c) {
+        String kind = (strategy == null) ? "A" : "S:" + strategy;
+        if (!gs.getMinionTypes().containsKey(kind)) {
+            gs.registerMinionType(new MinionType(kind, 0, strategy));
+        }
+        return gs.spawn(p, kind, r, c);
+    }
+
     /** ทั้งสองคนวางฟรีในพื้นที่เริ่มต้น แล้วเริ่มเทิร์นแรกของ P1 */
     private void finishSetup() {
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
     }
 
@@ -69,13 +78,13 @@ class GameRulesTest {
         assertThatThrownBy(() -> gs.endTurn(p1)).hasMessageContaining("free minion");
         assertThatThrownBy(() -> gs.buyHex(p1, 2, 0)).hasMessageContaining("setup");
 
-        gs.spawn(p1, "A", null, 0, 0);
+        spawnWith(p1, null, 0, 0);
         assertThat(p1.getBudget()).isEqualTo(10000);
         assertThat(p1.getSpawnCount()).isEqualTo(1); // นับรวมใน max_spawns
         gs.endTurn(p1);
         assertThat(gs.getCurrentPlayer()).isSameAs(p2);
 
-        gs.spawn(p2, "A", null, 7, 7);
+        spawnWith(p2, null, 7, 7);
         gs.endTurn(p2);
         assertThat(gs.getPhase()).isEqualTo(GameState.Phase.PLAYING);
         assertThat(gs.getCurrentPlayer()).isSameAs(p1);
@@ -84,7 +93,7 @@ class GameRulesTest {
 
     @Test
     void cannotActOutOfTurn() {
-        assertThatThrownBy(() -> gs.spawn(p2, "A", null, 7, 7)).hasMessageContaining("not your turn");
+        assertThatThrownBy(() -> spawnWith(p2, null, 7, 7)).hasMessageContaining("not your turn");
         assertThatThrownBy(() -> gs.endTurn(p2)).hasMessageContaining("not your turn");
     }
 
@@ -139,7 +148,7 @@ class GameRulesTest {
         assertThatThrownBy(() -> gs.buyHex(p1, 2, 1)).hasMessageContaining("one hex");
 
         gs.endTurn(p1);
-        gs.spawn(p2, "A", null, 6, 7);
+        spawnWith(p2, null, 6, 7);
         assertThatThrownBy(() -> gs.buyHex(p2, 5, 7)).hasMessageContaining("before spawning");
     }
 
@@ -155,40 +164,39 @@ class GameRulesTest {
     @Test
     void spawnRules() {
         finishSetup();
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 4, 4)).hasMessageContaining("own spawn hexes");
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 7, 6)).hasMessageContaining("own spawn hexes");
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 0, 0)).hasMessageContaining("occupied");
-        assertThatThrownBy(() -> gs.spawn(p1, "Nope", null, 0, 1)).hasMessageContaining("Unknown");
-        assertThatThrownBy(() -> gs.spawn(p1, "A", "move left", 0, 1)).hasMessageContaining("Invalid strategy");
+        assertThatThrownBy(() -> spawnWith(p1, null, 4, 4)).hasMessageContaining("own spawn hexes");
+        assertThatThrownBy(() -> spawnWith(p1, null, 7, 6)).hasMessageContaining("own spawn hexes");
+        assertThatThrownBy(() -> spawnWith(p1, null, 0, 0)).hasMessageContaining("occupied");
+        assertThatThrownBy(() -> gs.spawn(p1, "Nope", 0, 1)).hasMessageContaining("Unknown");
         assertThat(p1.getBudget()).isEqualTo(10090); // ไม่โดนหักเงินเมื่อถูกปฏิเสธ
 
-        Minion m = gs.spawn(p1, "A", "done", 0, 1);
+        Minion m = spawnWith(p1, "done", 0, 1);
         assertThat(m.getHP()).isEqualTo(100);
         assertThat(p1.getBudget()).isEqualTo(10090 - 100);
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 0, 2)).hasMessageContaining("one minion");
+        assertThatThrownBy(() -> spawnWith(p1, null, 0, 2)).hasMessageContaining("one minion");
     }
 
     @Test
     void spawnNeedsBudgetAndRespectsMaxSpawns() {
         newGame(config("max_spawns=2\ninit_budget=150\nturn_budget=0\nspawn_cost=100"));
         finishSetup();
-        gs.spawn(p1, "A", null, 0, 1);   // spawn ที่ 2 (รวม free)
+        spawnWith(p1, null, 0, 1);   // spawn ที่ 2 (รวม free)
         gs.endTurn(p1);
         gs.endTurn(p2);
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 0, 2)).hasMessageContaining("maximum");
+        assertThatThrownBy(() -> spawnWith(p1, null, 0, 2)).hasMessageContaining("maximum");
 
         newGame(config("init_budget=50\nspawn_cost=100\nturn_budget=0"));
         finishSetup();
-        assertThatThrownBy(() -> gs.spawn(p1, "A", null, 0, 1)).hasMessageContaining("budget");
+        assertThatThrownBy(() -> spawnWith(p1, null, 0, 1)).hasMessageContaining("budget");
     }
 
     // ---------------- turn order / strategies ----------------
 
     @Test
     void onlyTheCurrentPlayersMinionsRunAtTheEndOfTheirTurn() {
-        gs.spawn(p1, "A", "Ran = Ran + 1", 0, 0);
+        spawnWith(p1, "Ran = Ran + 1", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "Ran = Ran + 1", 7, 7);
+        spawnWith(p2, "Ran = Ran + 1", 7, 7);
         gs.endTurn(p2);                    // setup ไม่รันกลยุทธ์
         assertThat(p1.getGlobals()).isEmpty();
 
@@ -203,11 +211,11 @@ class GameRulesTest {
 
     @Test
     void minionsRunOldestFirst() {
-        gs.spawn(p1, "A", "Order = Order * 10 + 1", 0, 0);
+        spawnWith(p1, "Order = Order * 10 + 1", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", null, 7, 7);
+        spawnWith(p2, null, 7, 7);
         gs.endTurn(p2);
-        gs.spawn(p1, "A", "Order = Order * 10 + 2", 0, 1);
+        spawnWith(p1, "Order = Order * 10 + 2", 0, 1);
         gs.endTurn(p1);
         assertThat(p1.getGlobals().get("Order")).isEqualTo(12);
     }
@@ -217,23 +225,23 @@ class GameRulesTest {
     @Test
     void gameEndsWhenAPlayerHasNoMinions() {
         // P1 ยิงตัวเองทิ้ง (self destruction) ตอนจบเทิร์น
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
-        gs.spawn(p1, "A", "shoot up 1000", 1, 0); // ยิงขึ้นไปโดน (0,0) ของตัวเอง
+        spawnWith(p1, "shoot up 1000", 1, 0); // ยิงขึ้นไปโดน (0,0) ของตัวเอง
         gs.endTurn(p1);
         // (1,0) ยิง (0,0) ตาย, แต่ (1,0) ยังอยู่ => เกมยังไม่จบ
         assertThat(gs.isOver()).isFalse();
 
         // ให้ P2 ยิงตัวเองจนหมด
         newGame(new GameConfig());
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "shoot down 1000", 6, 7); // (6,7) ยิงลงไปโดน (7,7)
+        spawnWith(p2, "shoot down 1000", 6, 7); // (6,7) ยิงลงไปโดน (7,7)
         gs.endTurn(p2);
         assertThat(gs.isOver()).isFalse();
         assertThat(p2.getMinions()).hasSize(1);
@@ -241,9 +249,9 @@ class GameRulesTest {
 
     @Test
     void lastMinionKilledEndsTheGame() {
-        gs.spawn(p1, "A", "done", 1, 1);
+        spawnWith(p1, "done", 1, 1);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
         // ย้ายมินเนี่ยนของ P2 ไปติดกับของ P1 แล้วให้ P1 ยิง
         Minion enemy = p2.getMinions().get(0);
@@ -260,11 +268,11 @@ class GameRulesTest {
     @Test
     void turnLimitDecidedByMinionCountThenHpThenBudget() {
         newGame(config("max_turns=1\nturn_budget=0"));
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
-        gs.spawn(p1, "A", "done", 0, 1);          // P1 มี 2 ตัว
+        spawnWith(p1, "done", 0, 1);          // P1 มี 2 ตัว
         gs.endTurn(p1);
         assertThat(gs.isOver()).isFalse();       // P2 ยังไม่ครบ 1 เทิร์น
         gs.endTurn(p2);
@@ -274,9 +282,9 @@ class GameRulesTest {
 
         // จำนวนเท่ากัน => ตัดสินด้วย HP รวม
         newGame(config("max_turns=1\nturn_budget=0"));
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
         p1.getMinions().get(0).setHP(50);
         gs.endTurn(p1);
@@ -286,9 +294,9 @@ class GameRulesTest {
 
         // จำนวนและ HP เท่ากัน => ตัดสินด้วยงบ
         newGame(config("max_turns=1\nturn_budget=0"));
-        gs.spawn(p1, "A", "done", 0, 0);
+        spawnWith(p1, "done", 0, 0);
         gs.endTurn(p1);
-        gs.spawn(p2, "A", "done", 7, 7);
+        spawnWith(p2, "done", 7, 7);
         gs.endTurn(p2);
         p1.spendBudget(1);
         gs.endTurn(p1);

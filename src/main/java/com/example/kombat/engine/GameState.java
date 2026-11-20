@@ -2,10 +2,9 @@ package com.example.kombat.engine;
 
 import com.example.kombat.language.ast.Node;
 import com.example.kombat.language.evaluator.Evaluator;
-import com.example.kombat.language.parser.Parser;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,7 +28,8 @@ public class GameState {
     private final Player player1;
     private final Player player2;
     private final GameConfig config;
-    private final Map<String, MinionType> minionTypes = new HashMap<>();
+    // เรียงตามลำดับที่ตกลงกันตอน setup
+    private final Map<String, MinionType> minionTypes = new LinkedHashMap<>();
 
     // เจ้าของพื้นที่ spawn ของแต่ละช่อง (null = ยังไม่มีใครเป็นเจ้าของ)
     private final Player[][] spawnableOwner;
@@ -88,9 +88,9 @@ public class GameState {
 
     /**
      * spawn มินเนี่ยน: ฟรีตอน SETUP, ระหว่างเกมเสีย spawn_cost
-     * กลยุทธ์ต้อง parse ผ่านก่อน ถึงจะหักเงินและวาง
+     * มินเนี่ยนใช้กลยุทธ์และ defense ของชนิด (ตกลงกันตอน setup)
      */
-    public Minion spawn(Player p, String typeName, String strategy, int r, int c){
+    public Minion spawn(Player p, String typeName, int r, int c){
         requireTurnOf(p);
         if (spawnedThisTurn) throw new GameRuleException("You can spawn only one minion per turn.");
         MinionType type = minionTypes.get(typeName);
@@ -105,19 +105,8 @@ public class GameState {
         if (!free && p.getBudget() < config.getSpawnCost())
             throw new GameRuleException("Not enough budget to spawn.");
 
-        Node program = null;
-        if (strategy != null && !strategy.isBlank()) {
-            try {
-                program = new Parser(strategy).parseStrategy();
-            } catch (RuntimeException e) {
-                throw new GameRuleException("Invalid strategy: " + e.getMessage());
-            }
-        }
-
         if (!free) p.spendBudget(config.getSpawnCost());
         Minion m = placeMinion(p, typeName, r, c);
-        m.setStrategy(strategy);
-        if (program != null) m.getProgram(); // parse แล้ว เก็บไว้ใช้
         spawnedThisTurn = true;
         return m;
     }

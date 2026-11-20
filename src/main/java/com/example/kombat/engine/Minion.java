@@ -14,8 +14,9 @@ public class Minion {
     private int row;
     private int col;
 
+    // ปกติใช้กลยุทธ์ของชนิด (MinionType); setStrategy ใช้แทนที่เฉพาะตัว (ใช้ในเทส)
     private String strategy;
-    private Node program;                                   // ต้นไม้ที่ parse แล้ว (parse ครั้งเดียว)
+    private Node program;
     private final Map<String, Long> locals = new HashMap<>(); // ตัวแปร local คงค่าข้ามเทิร์น
 
     public Minion(MinionType type, Player owner, long hp, int r, int c) {
@@ -32,12 +33,13 @@ public class Minion {
     }
 
     public String getStrategy() {
-        return strategy;
+        return strategy != null ? strategy : type.getStrategy();
     }
 
     /** คืนกลยุทธ์ที่ parse แล้ว หรือ null ถ้าไม่มีสคริปต์ (syntax error จะ throw RuntimeException) */
     public Node getProgram() {
-        if (program == null && strategy != null && !strategy.isBlank()) {
+        if (strategy == null) return type.getProgram();
+        if (program == null && !strategy.isBlank()) {
             program = new Parser(strategy).parseStrategy();
         }
         return program;
