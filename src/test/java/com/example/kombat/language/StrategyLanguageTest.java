@@ -428,4 +428,87 @@ class StrategyLanguageTest {
         assertThat(c.getSpawnCost()).isEqualTo(7);
         assertThat(c.getInitHp()).isEqualTo(100); // ค่าผิด => ใช้ค่าเริ่มต้น
     }
+
+    // ---------------- กันเซิร์ฟเวอร์ค้าง / stack ล้น ----------------
+
+    @Test
+    void nestedWhileLoopsShareOneTotalIterationLimit() {
+        Minion m = spawn(p1, "A", 3, 3);
+        long start = System.nanoTime();
+        // ไม่มีเพดานรวม จะวน 10000^3 รอบ (ค้างหลายชั่วโมง)
+        run(m, "while (1) while (1) while (1) x = x + 1");
+        assertThat(System.nanoTime() - start).isLessThan(5_000_000_000L);
+        assertThat(local(m, "x")).isLessThanOrEqualTo(Evaluator.MAX_TOTAL_LOOP_ITERATIONS);
+    }
+
+    @Test
+    void singleWhileLoopStillRunsTenThousandTimes() {
+        Minion m = spawn(p1, "A", 3, 3);
+        run(m, "while (1) x = x + 1");
+        assertThat(local(m, "x")).isEqualTo(Evaluator.MAX_LOOP_ITERATIONS);
+    }
+
+    @Test
+    void deeplyNestedStrategyIsASyntaxErrorNotACrash() {
+        String deepParens = "x = " + "(".repeat(20000) + "1" + ")".repeat(20000);
+        assertThatThrownBy(() -> new Parser(deepParens).parseStrategy())
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("nested too deeply");
+        String deepBlocks = "{".repeat(20000) + "done" + "}".repeat(20000);
+        assertThatThrownBy(() -> new Parser(deepBlocks).parseStrategy())
+                .hasMessageContaining("nested too deeply");
+        String deepPower = "x = 1" + " ^ 1".repeat(20000);
+        assertThatThrownBy(() -> new Parser(deepPower).parseStrategy())
+                .hasMessageContaining("nested too deeply");
+        // ซ้อนพอประมาณยังใช้ได้
+        new Parser("x = " + "(".repeat(50) + "1" + ")".repeat(50)).parseStrategy();
+    }
+
+    @Test
+    void veryLongFlatExpressionEndsTheTurnInsteadOfCrashing() {
+        Minion m = spawn(p1, "A", 3, 3);
+        // parse ได้ (ไม่ซ้อน) แต่ตอนรันลึกมาก: ต้องจบเทิร์นของตัวนี้ ไม่ใช่ทำเซิร์ฟเวอร์พัง
+        run(m, "y = 7 x = 1" + " + 1".repeat(200_000));
+        assertThat(local(m, "y")).isEqualTo(7);
+    }
+
+    // ---------------- strat1.txt (Sample minion strategy ของสเปค ที่แก้แล้ว) ----------------
+
+    private static String strat1() throws IOException {
+        return Files.readString(Path.of("strat1.txt"));
+    }
+
+    @Test
+    void strat1KillsAnAdjacentOpponentWithOneShot() throws IOException {
+        Minion me = spawn(p1, "A", 4, 4);
+        Minion enemy = spawn(p2, "D5", 3, 4); // up ระยะ 1, HP 100 (3 หลัก), defense 5 (1 หลัก)
+        run(me, strat1());
+        // cost = 10^3 + 10^1 = 1010 => ดาเมจ 1010 - 5 >= 100 ตายในนัดเดียว (เสีย 1010 + 1)
+        // action ที่เหลืออีก 2 ครั้ง: ไม่เห็นศัตรูแล้ว เดินสุ่ม ครั้งละ 1 (ถ้าทุกทางถูกขวาง จะไม่เดิน)
+        assertThat(enemy.isDead()).isTrue();
+        assertThat(p1.getBudget()).isBetween(10000.0 - 1011 - 2, 10000.0 - 1011);
+        assertThat(local(me, "t")).isEqualTo(1);
+    }
+
+    @Test
+    void strat1WalksTowardsAFarOpponentThenShoots() throws IOException {
+        Minion me = spawn(p1, "A", 4, 4);
+        Minion enemy = spawn(p2, "A", 1, 4); // up ระยะ 3
+        run(me, strat1());
+        // action 1, 2: เดินขึ้น (เดิมเดินผิดทิศ) / action 3: ติดกันแล้ว ยิงตาย
+        assertThat(me.getRow()).isEqualTo(2);
+        assertThat(me.getCol()).isEqualTo(4);
+        assertThat(enemy.isDead()).isTrue();
+    }
+
+    @Test
+    void strat1DoesAtMostThreeActionsWhenBlocked() throws IOException {
+        Minion me = spawn(p1, "A", 4, 4);
+        spawn(p1, "A", 3, 4);               // พวกเดียวกันขวางทางขึ้น
+        spawn(p2, "A", 0, 4);               // ศัตรูอยู่ไกลทางขึ้น
+        run(me, strat1());
+        // เดินชนพวกเดียวกัน 3 ครั้ง (ครั้งละ 1) แล้วหยุด ไม่ผลาญงบจนเหลือ 100
+        assertThat(me.getRow()).isEqualTo(4);
+        assertThat(p1.getBudget()).isEqualTo(10000 - 3);
+    }
 }

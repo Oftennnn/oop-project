@@ -29,6 +29,7 @@
 
     let selectedHex = null;
     let buyMode = false;
+    let createPending = false;   // กำลังสร้างห้อง (รอ ROOM_CREATED / ROOM_TAKEN)
     let joinPending = false;     // กำลังขอเข้าห้อง (รอ START_SETUP / INVALID_CODE / ROOM_FULL)
 
     // โค้ดกลยุทธ์พื้นฐาน
@@ -133,12 +134,20 @@ if (target) then {
         state = null;
         proposedKinds = null;
         joinPending = false;
+        createPending = false;
         sessionStorage.removeItem(SESSION_KEY);
     }
 
     function backToMainMenu() {
         leaveRoom();
         location.reload();
+    }
+
+    // ปุ่ม Exit ระหว่างเล่น: ถามก่อน แล้วกลับหน้าเมนูหลัก
+    function exitGame() {
+        if (confirm("Are you sure you want to exit to the main menu?\nYou will leave this game.")) {
+            backToMainMenu();
+        }
     }
 
     /** ถ้าแท็บนี้เคยอยู่ในห้อง ให้กลับเข้าไปที่หน้าจอเดิม @return true ถ้ากำลังกลับเข้าห้อง */
@@ -225,6 +234,7 @@ if (target) then {
             currentRoomId = 'LOCAL-' + Math.random().toString(36).substring(2, 8).toUpperCase();
             myPlayerNumber = (mode === 'pve') ? 1 : 0;
             setupStage = 'edit';
+            createPending = true;
             openRoom(currentRoomId, () => send("/app/create-room", { roomId: currentRoomId, mode: MODE_TO_SERVER[mode] }));
             goSetup();
         }
@@ -238,6 +248,7 @@ if (target) then {
 
         document.getElementById('roomCodeDisplay').innerText = code;
         showScreen('waitingScreen');
+        createPending = true;
         openRoom(code, () => send("/app/create-room", { roomId: code, mode: MODE_TO_SERVER.pvp }));
     }
 
@@ -271,6 +282,16 @@ if (target) then {
         const res = JSON.parse(message.body);
 
         switch (res.status) {
+            case "ROOM_CREATED":
+                createPending = false;
+                break;
+            case "ROOM_TAKEN":
+                // รหัสห้องที่สุ่มได้ซ้ำกับห้องที่มีอยู่ ให้สุ่มรหัสใหม่ (คนที่อยู่ในห้องเดิมไม่ต้องทำอะไร)
+                if (!createPending) break;
+                createPending = false;
+                if (selectedGameMode === 'pvp') hostGame();
+                else selectMode(selectedGameMode);
+                break;
             case "START_SETUP":
                 if (myPlayerNumber === 2 && !joinPending) break; // คนอื่นเข้าห้อง ไม่เกี่ยวกับเรา
                 joinPending = false;
@@ -746,6 +767,7 @@ if (target) then {
     function redrawBoard(minionList) {
         document.querySelectorAll('.hex').forEach(hex => {
             hex.classList.remove('p1', 'p2');
+            hex.title = '';   // ช่องว่างแล้ว ไม่ต้องโชว์ข้อมูลมินเนี่ยนตัวเก่า
             const content = hex.querySelector('.hex-content');
             if (content) content.innerHTML = '';
         });

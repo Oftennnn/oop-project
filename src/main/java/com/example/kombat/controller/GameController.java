@@ -61,7 +61,15 @@ public class GameController {
     @MessageMapping("/create-room")
     public void createRoom(RoomRequest req) {
         try {
-            rooms.put(req.getRoomId(), new GameRoom(req.getRoomId(), GameRoom.parseMode(req.getMode())));
+            if (req.getRoomId() == null || req.getRoomId().isBlank())
+                throw new GameRuleException("Room code is empty.");
+            GameRoom room = new GameRoom(req.getRoomId(), GameRoom.parseMode(req.getMode()));
+            // รหัสห้องซ้ำ: ห้ามทับห้องเดิม (อาจกำลังเล่นอยู่) ให้หน้าเว็บที่กำลังสร้างห้องสุ่มรหัสใหม่
+            if (!rooms.putIfAbsent(req.getRoomId(), room)) {
+                send(req.getRoomId(), new GameResponse("ROOM_TAKEN"));
+                return;
+            }
+            send(req.getRoomId(), new GameResponse("ROOM_CREATED"));
         } catch (GameRuleException e) {
             sendError(req.getRoomId(), 1, e.getMessage());
         }
@@ -154,7 +162,11 @@ public class GameController {
                 send(room.getId(), GameStateResponse.of(gs, "UPDATE_STATE", message));
             } catch (RuntimeException e) {
                 // ไม่ควรเกิด (บอทเช็กกติกาก่อนทำ) ถ้าเกิดให้หยุดบอทของห้องนี้ ไม่ให้วนซ้ำ
+                // และแจ้งหน้าเว็บ ไม่ให้ผู้เล่นเห็นเกมค้างเฉยๆ
+                int botNum = gs.numberOf(gs.getCurrentPlayer());
                 System.out.println("⚠️ Bot turn failed in room " + room.getId() + ": " + e.getMessage());
+                sendError(room.getId(), botNum, "The bot (Player " + botNum + ") could not play its turn: "
+                        + e.getMessage() + " The bot has stopped.");
                 return;
             }
             scheduleBotIfNeeded(room);

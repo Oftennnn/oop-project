@@ -22,11 +22,18 @@ public class Evaluator {
     /** สเปค: while วนได้สูงสุด 10000 รอบ */
     public static final int MAX_LOOP_ITERATIONS = 10000;
 
+    /**
+     * กันเซิร์ฟเวอร์ค้าง: รอบ while รวมทุกลูป (รวมลูปซ้อน) ต่อมินเนี่ยน 1 ตัวใน 1 เทิร์น
+     * ไม่งั้น while ซ้อน 3 ชั้นจะวน 10000^3 รอบ เกินแล้วจบการประเมินเหมือน done
+     */
+    public static final long MAX_TOTAL_LOOP_ITERATIONS = 100_000;
+
     private static final Set<String> SPECIAL_VARIABLES =
             Set.of("row", "col", "Budget", "Int", "MaxBudget", "SpawnsLeft", "random");
 
     private final GameState state;
     private final Minion minion;
+    private long loopIterations = 0;
 
     public Evaluator(GameState state, Minion minion) {
         this.state = state;
@@ -39,12 +46,19 @@ public class Evaluator {
             program.eval(this);
         } catch (StopEvaluation ignored) {
             // จบการประเมินของเทิร์นนี้ตามปกติ
+        } catch (StackOverflowError tooDeep) {
+            // นิพจน์ยาวมาก (เช่น 1+1+1+... หลายหมื่นตัว) ทำให้ stack ล้น: จบเทิร์นของตัวนี้เหมือน done
         }
     }
 
     /** หยุดการประเมินของมินเนี่ยนตัวนี้ทันที (เหมือนคำสั่ง done) */
     public void halt() {
         throw new StopEvaluation();
+    }
+
+    /** นับรอบ while 1 รอบ ถ้าเกินโควต้ารวมของเทิร์นนี้ ให้จบการประเมิน */
+    public void countLoopIteration() {
+        if (++loopIterations > MAX_TOTAL_LOOP_ITERATIONS) halt();
     }
 
     public GameState getState() {

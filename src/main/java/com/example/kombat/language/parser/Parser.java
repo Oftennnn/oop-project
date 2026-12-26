@@ -19,8 +19,15 @@ import com.example.kombat.language.lexer.TokenType;
  */
 public class Parser {
 
+    /**
+     * ซ้อนกันได้ลึกสุดกี่ชั้น (block/if/while/วงเล็บ/^ รวมกัน)
+     * กันกลยุทธ์ที่ซ้อนลึกมากจน stack ของเซิร์ฟเวอร์ล้น ตอน parse หรือตอนรัน
+     */
+    public static final int MAX_NESTING_DEPTH = 200;
+
     private final Lexer lex;
     private Token cur;
+    private int depth = 0;
 
     public Parser(String s) {
         lex = new Lexer(s);
@@ -53,12 +60,32 @@ public class Parser {
         if (cur.type == TokenType.EOF)
             error("strategy must contain at least one statement");
         BlockNode b = new BlockNode();
-        while (cur.type != TokenType.EOF)
-            b.add(parseStatement());
+        try {
+            while (cur.type != TokenType.EOF)
+                b.add(parseStatement());
+        } catch (StackOverflowError e) {
+            // กันไว้อีกชั้น (ปกติชนเพดาน MAX_NESTING_DEPTH ก่อน)
+            throw new RuntimeException("Syntax error (line " + cur.line + "): strategy is nested too deeply");
+        }
         return b;
     }
 
+    /** เข้าไปซ้อนอีก 1 ชั้น ถ้าลึกเกินเพดานให้แจ้ง syntax error */
+    private void enter() {
+        if (++depth > MAX_NESTING_DEPTH)
+            error("nested too deeply (more than " + MAX_NESTING_DEPTH + " levels)");
+    }
+
     private Node parseStatement() {
+        enter();
+        try {
+            return parseStatementBody();
+        } finally {
+            depth--;
+        }
+    }
+
+    private Node parseStatementBody() {
 
         if (match(TokenType.LBRACE)) {
             BlockNode b = new BlockNode();
@@ -123,6 +150,15 @@ public class Parser {
     }
 
     private Node parseExpression() {
+        enter();
+        try {
+            return parseExpressionBody();
+        } finally {
+            depth--;
+        }
+    }
+
+    private Node parseExpressionBody() {
         Node n = parseTerm();
         while (cur.type == TokenType.PLUS || cur.type == TokenType.MINUS) {
             TokenType op = cur.type;
@@ -144,8 +180,14 @@ public class Parser {
 
     private Node parseFactor() {
         Node n = parsePower();
-        if (match(TokenType.POW))
-            n = new BinaryNode(n, TokenType.POW, parseFactor());
+        if (match(TokenType.POW)) {
+            enter();   // a ^ b ^ c ... ซ้อนไปทางขวา นับเป็นชั้นด้วย
+            try {
+                n = new BinaryNode(n, TokenType.POW, parseFactor());
+            } finally {
+                depth--;
+            }
+        }
         return n;
     }
 

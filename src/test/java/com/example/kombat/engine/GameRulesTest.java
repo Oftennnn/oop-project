@@ -313,4 +313,23 @@ class GameRulesTest {
         assertThat(gs.getWinner()).isNull();
         assertThat(gs.getEndReason()).contains("tie");
     }
+
+    @Test
+    void configIgnoresValuesThatMakeTheGameUnplayable() {
+        // max_spawns=0 => วาง minion ฟรีตอน setup ไม่ได้ เกมไม่มีวันเริ่ม; ค่าติดลบก็ไม่สมเหตุสมผล
+        GameConfig c = config("max_spawns=0\ninit_hp=0\nmax_turns=0\nspawn_cost=-5\nhex_purchase_cost=-1\nturn_budget=-90");
+        GameConfig spec = new GameConfig();
+        assertThat(c.getMaxSpawns()).isEqualTo(spec.getMaxSpawns());
+        assertThat(c.getInitHp()).isEqualTo(spec.getInitHp());
+        assertThat(c.getMaxTurns()).isEqualTo(spec.getMaxTurns());
+        assertThat(c.getSpawnCost()).isEqualTo(spec.getSpawnCost());
+        assertThat(c.getHexPurchaseCost()).isEqualTo(spec.getHexPurchaseCost());
+        assertThat(c.getTurnBudget()).isEqualTo(spec.getTurnBudget());
+
+        // ค่าขอบที่ยังเล่นได้ ต้องรับไว้
+        GameConfig edge = config("max_spawns=1\nspawn_cost=0\ninterest_pct=0");
+        assertThat(edge.getMaxSpawns()).isEqualTo(1);
+        assertThat(edge.getSpawnCost()).isZero();
+        assertThat(edge.getInterestPct()).isZero();
+    }
 }

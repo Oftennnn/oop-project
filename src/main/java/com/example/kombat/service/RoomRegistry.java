@@ -19,4 +19,9 @@ public class RoomRegistry {
     public void put(String roomId, GameRoom room) {
         rooms.put(roomId, room);
     }
+
+    /** เพิ่มห้องใหม่เฉพาะเมื่อยังไม่มีห้องรหัสนี้ (ห้ามทับห้องที่กำลังเล่นอยู่) @return true ถ้าเพิ่มสำเร็จ */
+    public boolean putIfAbsent(String roomId, GameRoom room) {
+        return rooms.putIfAbsent(roomId, room) == null;
+    }
 }

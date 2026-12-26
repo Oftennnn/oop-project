@@ -1,11 +1,13 @@
 # CLAUDE.md — Kombat Minion
 
+> **Resuming work? Read `status.md` first** — it says where we stopped and what the user still has to decide.
+
 Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: players upload minion strategies written in the spec's language. **The spec is the source of truth:** `projectSpec/261200 2568-2 project specifications.md` (it has embedded base64 images, so read it with `cut -c1-400` or line ranges, not a plain Read).
 
 ## Run / test
 - JDK 21: `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot` (`JAVA_HOME` and `Path` set for the user).
 - Run: `./mvnw.cmd spring-boot:run` -> http://localhost:8080
-- Tests: `./mvnw.cmd test` (64 tests).
+- Tests: `./mvnw.cmd test` (75 tests).
 - Jar: `./mvnw.cmd package` -> `target/Kombat-0.0.1-SNAPSHOT.jar`; `java -jar ... --kombat.config=<file> --kombat.bot-delay-ms=<ms> --server.port=<port>`.
 - Properties: `kombat.config` (external config file; default = classpath `config.txt`), `kombat.bot-delay-ms` (default 800).
 
@@ -25,8 +27,8 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
   - `config/GameConfigLoader` (config bean), `config/WebSocketConfig` (`/ws-game`, SockJS).
   - `model/GameRoom` (mode, shared setup, `GameState`), `model/RoomRequest`, `model/GameResponse`; `dto/` request/response records.
 - `src/main/resources/static/` — `index.html` (HTML only), `css/style.css`, `js/game.js` (render-only client).
-- `src/main/resources/config.txt` — spec sample config.
-- `src/test/java/...` — `language/StrategyLanguageTest` (41), `engine/GameRulesTest` (15), `engine/BotTest` (4), `model/GameRoomTest` (4). `src/test/resources/strategies/` — sample strategies (strategy2.txt = 10 invalid cases).
+- `src/main/resources/config.txt` — game config (the user's shorter-game values; the spec sample is in `README.md`).
+- `src/test/java/...` — `language/StrategyLanguageTest` (50), `engine/GameRulesTest` (16), `engine/BotTest` (4), `model/GameRoomTest` (4), `controller/GameControllerTest` (1). `src/test/resources/strategies/` — sample strategies (strategy2.txt = 10 invalid cases). `strat1.txt` (project root) — the spec's sample strategy, corrected; fixes listed at its top.
 
 ## Spec essentials (implemented)
 - 8x8 hex board; spec coordinates are 1-based, code uses 0-based. Even spec columns (2,4,6,8) sit higher; in 0-based code, `col % 2 == 1` is the raised column. Directions: 1 up, 2 upright, 3 downright, 4 down, 5 downleft, 6 upleft.
@@ -44,6 +46,7 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
 - The free setup spawn counts toward `max_spawns`.
 - No action command ends a minion's evaluation by itself; players use `done` (coding game).
 - Strategy execution follows the spec: a player's minions run right after THAT player ends their turn (not both sides together at the end of a round). The user considered "run both together" and chose to keep the spec order.
+- Game screen has a red Exit button (bottom-left, `#exitGameBtn`, user-requested design addition): `exitGame()` asks "Are you sure…" (native `confirm`), then `backToMainMenu()`. The opponent is not notified.
 - The End Turn button is disabled and dimmed (opacity 0.5, like Spawn/Buy Hex) when it isn't your turn, and while an End Turn request is pending.
 - Default strategy (in `js/game.js`): with no visible enemy, walk to the middle rows, then wander randomly (it used to always `move up`, which left Player 1's minions stuck on the top edge).
 - Refresh keeps you in your game: the page stores `{roomId, player, mode}` in `sessionStorage` (`kombatSession`, per tab) and uploaded strategies (`kombatStrategies`). On load it re-subscribes to the room, then reads `GET /api/rooms/{roomId}` (`RoomController`, `RoomSnapshot`) and returns to the waiting room, setup stage, game or end screen. Main Menu (`backToMainMenu`) and setup Back (`goBackFromSetup`) call `leaveRoom()`, which clears it. Unknown room (e.g. server restarted) -> start screen. Rooms live in the shared `service/RoomRegistry` bean.
@@ -57,7 +60,7 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
 - The spec's sample strategy contains deliberate mistakes (`move right`, a missing `then`); the parser rejects them, as it should.
 
 ## STOMP protocol (replies go to `/topic/room/{roomId}`)
-- `/app/create-room {roomId, mode: duel|solitaire|auto}`; `/app/join-room {roomId}` -> `START_SETUP` | `INVALID_CODE` | `ROOM_FULL`.
+- `/app/create-room {roomId, mode: duel|solitaire|auto}` -> `ROOM_CREATED`, or `ROOM_TAKEN` if the code exists (the room is never replaced; only the tab with `createPending` reacts and retries with a new code); `/app/join-room {roomId}` -> `START_SETUP` | `INVALID_CODE` | `ROOM_FULL`.
 - `/app/setup-kinds {roomId, player:1, kinds:[{name, defense, strategy}]}` -> duel: `KINDS_PROPOSED {kinds}`; solitaire/auto: `START_MATCH`.
 - `/app/confirm-setup {roomId, player:2}` (duel) -> `START_MATCH`.
 - `/app/spawn-minion {roomId, player, typeName, r, c}`, `/app/buy-hex {roomId, player, r, c}`, `/app/end-turn {roomId, player}` -> `UPDATE_STATE` or `ERROR {player, message}`. `START_MATCH`/`UPDATE_STATE` are `GameStateResponse` (phase, round, currentPlayer, players, minions, spawnable, kinds, gameOver, winner, reason). Coordinates are 0-based.
@@ -74,3 +77,9 @@ Spring Boot 4 / Java 21 / Maven. KOMBAT hex-board strategy ("coding") game: play
 - Phase 8: CSS/JS moved out of `index.html` into `css/style.css` and `js/game.js`; all 7 screens pixel-identical before/after.
 - Phase 9: final verification — unit tests, STOMP protocol script, two-tab PvP, PvE and auto in headless Chrome, and a full auto game to the end screen on the packaged jar with an external config. (Test scripts lived in the session scratchpad, not in the repo.)
 - The old unit tests deleted in `6405aa6` (last in `a0157dd`) targeted the pre-spec API; their areas are covered by the new tests.
+
+## Safety limits (added after the code review; not game rules)
+- `Evaluator.MAX_TOTAL_LOOP_ITERATIONS` = 100000 `while` iterations in total per minion per turn (nested loops share it); exceeding it ends that minion's turn like `done`. A single loop still runs its full 10000.
+- `Parser.MAX_NESTING_DEPTH` = 200 levels (blocks/if/while/parentheses/`^`) -> syntax error. A stack overflow while running (e.g. a huge flat `1+1+...`) ends that minion's turn.
+- Config values that make the game unplayable are ignored with a warning and the spec value is used: `init_hp`, `max_turns`, `max_spawns` must be >= 1; the rest >= 0.
+- A bot turn that fails sends `ERROR` to the room ("the bot has stopped") instead of freezing silently.

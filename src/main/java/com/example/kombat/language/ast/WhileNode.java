@@ -16,6 +16,7 @@ public class WhileNode implements Node {
 
     public long eval(Evaluator e) {
         for (int counter = 0; counter < Evaluator.MAX_LOOP_ITERATIONS && cond.eval(e) > 0; counter++) {
+            e.countLoopIteration();
             body.eval(e);
         }
         return 0;

@@ -60,6 +60,12 @@ public class GameConfig {
                 System.out.println("⚠️ config: ค่าไม่ใช่ตัวเลข ข้าม: " + line);
                 continue;
             }
+            // ค่าที่ทำให้เกมเล่นไม่ได้ (เช่น max_spawns=0 วาง minion ฟรีตอน setup ไม่ได้ เกมไม่เริ่ม) => ใช้ค่าตามสเปคแทน
+            long min = minimumOf(key);
+            if (value < min) {
+                System.out.println("⚠️ config: " + key + " ต้องไม่น้อยกว่า " + min + " ข้าม: " + line);
+                continue;
+            }
 
             switch (key) {
                 case "spawn_cost" -> c.spawnCost = value;
@@ -75,6 +81,14 @@ public class GameConfig {
             }
         }
         return c;
+    }
+
+    /** ค่าต่ำสุดที่ยอมรับของแต่ละคีย์: ต้องมี HP, มีเทิร์น และ spawn ได้อย่างน้อย 1 ตัว; ที่เหลือห้ามติดลบ */
+    private static long minimumOf(String key) {
+        return switch (key) {
+            case "init_hp", "max_turns", "max_spawns" -> 1;
+            default -> 0;
+        };
     }
 
     public long getSpawnCost() { return spawnCost; }
