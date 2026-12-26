@@ -13,7 +13,7 @@ and `fixed.md` (every change and where it is).
   `max_turns=100`, `max_spawns=5`), not the spec sample.
 - Review finding not fixed: the lexer accepts Thai digits/letters (`Lexer.java`, `Character.isDigit/isLetter`).
 - Exit button: a styled in-game confirm instead of the browser `confirm`, and telling the PvP opponent when someone leaves.
-- Remove `ngrok.exe`, `git-log-*.txt` and `.idea/` from the repo.
+- Remove `git-log-*.txt` from the repo.
 - Phase 4 project report (not asked for).
 
 ## Notes
