@@ -1,26 +1,21 @@
 package com.example.kombat.language.ast;
 
+import com.example.kombat.engine.Direction;
 import com.example.kombat.language.evaluator.Evaluator;
 
+/** shoot <dir> <expenditure> — รายละเอียดค่าใช้จ่ายและดาเมจอยู่ใน GameState.shoot */
 public class ShootNode implements Node {
+    private final Direction dir;
+    private final Node expenditure;
 
-    String dir;
-    Node power;
-
-    public ShootNode(String d, Node p){
-        dir=d; power=p;
+    public ShootNode(Direction dir, Node expenditure) {
+        this.dir = dir;
+        this.expenditure = expenditure;
     }
 
-    public int eval(Evaluator e){
-        // แปลง Node power ให้กลายเป็นตัวเลข (เช่น 15)
-        int powerValue = power.eval(e);
-
-        // 🚨 สั่ง GameState ให้รันระบบยิง พร้อมส่งทิศทางและพลังไป
-        if (e.state != null) {
-            e.state.executeShoot(dir, powerValue);
-            System.out.println("✅ shoot "+ dir  + powerValue);
-        }
-
+    public long eval(Evaluator e) {
+        long x = expenditure.eval(e);
+        e.getState().shoot(e.getMinion(), dir, x);
         return 0;
     }
 }

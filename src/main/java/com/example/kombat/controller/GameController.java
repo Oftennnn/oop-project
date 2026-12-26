@@ -1,176 +1,238 @@
 package com.example.kombat.controller;
 
-import com.example.kombat.dto.GameStateResponse;
-import com.example.kombat.dto.MoveDTO;
-import com.example.kombat.engine.*;
+import com.example.kombat.dto.*;
+import com.example.kombat.engine.Bot;
+import com.example.kombat.engine.GameConfig;
+import com.example.kombat.engine.GameRuleException;
+import com.example.kombat.engine.GameState;
 import com.example.kombat.model.GameResponse;
+import com.example.kombat.model.GameRoom;
 import com.example.kombat.model.RoomRequest;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.example.kombat.service.RoomRegistry;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.stereotype.Controller;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
-@RestController
+/**
+ * รับคำขอจากหน้าเว็บผ่าน STOMP แล้วส่งให้ GameState ตัดสิน
+ * ทุกข้อความตอบกลับส่งไปที่ /topic/room/{roomId}
+ *
+ * ลำดับ duel: create-room (P1) -> join-room (P2) -> START_SETUP
+ *   -> setup-kinds (P1) -> KINDS_PROPOSED -> confirm-setup (P2) -> START_MATCH
+ * solitaire / auto: create-room -> setup-kinds -> START_MATCH ทันที
+ */
+@Controller
 public class GameController {
 
     private final SimpMessagingTemplate messagingTemplate;
+    private final GameConfig config;
+    private final RoomRegistry rooms;
 
-    // เก็บสถานะเกม (Engine)
-    private Map<String, GameState> gameRooms = new ConcurrentHashMap<>();
+    // เทิร์นของบอทรันบน thread แยก โดยหน่วงเวลาให้ผู้เล่นดูทัน
+    private final long botDelayMs;
+    private final ScheduledExecutorService botExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "kombat-bot");
+        t.setDaemon(true);
+        return t;
+    });
 
-    // เก็บสถานะห้อง (Host=1, Guest=2)
-    private Map<String, Integer> rooms = new ConcurrentHashMap<>();
-
-    @Autowired
-    public GameController(SimpMessagingTemplate messagingTemplate) {
+    public GameController(SimpMessagingTemplate messagingTemplate, GameConfig config, RoomRegistry rooms,
+                          @Value("${kombat.bot-delay-ms:800}") long botDelayMs) {
         this.messagingTemplate = messagingTemplate;
+        this.config = config;
+        this.rooms = rooms;
+        this.botDelayMs = botDelayMs;
     }
 
-    // ฟังก์ชันสำหรับส่งสถานะเกมอัปเดตไปให้ผู้เล่นทุกคนในห้อง
-    private void broadcastGameState(String roomId, GameState gs, String actionMessage) {
-        // เตรียมข้อมูลพื้นฐาน
-        java.util.Map<String, Object> response = new java.util.HashMap<>();
-        response.put("status", "UPDATE_STATE");
-        response.put("p1Budget", gs.getPlayer1().getBudget());
-        response.put("p2Budget", gs.getPlayer2().getBudget());
-        response.put("turn", gs.getTurn());
-        response.put("currentPlayer", (gs.getCurrentPlayer() == gs.getPlayer1()) ? 1 : 2);
-        response.put("message", actionMessage);
-
-        // 🚨 หัวใจหลัก: กวาดมินเนี่ยนทุกคนส่งกลับไปให้หน้าเว็บวาดใหม่
-        java.util.List<java.util.Map<String, Object>> minionList = new java.util.ArrayList<>();
-        for (Minion m : gs.getPlayer1().getMinions()) {
-            minionList.add(java.util.Map.of("owner", 1, "type", m.getType().getName(), "hp", m.getHP(), "r", m.getRow(), "c", m.getCol()));
-        }
-        for (Minion m : gs.getPlayer2().getMinions()) {
-            minionList.add(java.util.Map.of("owner", 2, "type", m.getType().getName(), "hp", m.getHP(), "r", m.getRow(), "c", m.getCol()));
-        }
-        response.put("minions", minionList); // <--- ต้องมีบรรทัดนี้!
-
-        messagingTemplate.convertAndSend("/topic/room/" + roomId, (Object) response);
+    @PreDestroy
+    void shutdownBots() {
+        botExecutor.shutdownNow();
     }
+
+    // ===================== ห้อง / setup =====================
 
     @MessageMapping("/create-room")
     public void createRoom(RoomRequest req) {
-        String roomId = req.getRoomId();
-        rooms.put(roomId, 1);
-
-        // 🔥 สำคัญ: สร้าง GameState ทันทีที่มีการสร้างห้อง
-        GameConfig config = new GameConfig("default");
-        GameState gs = new GameState(config);
-
-        // ลงทะเบียนตัวละครพื้นฐานไว้ล่วงหน้า
-        gs.registerMinionType(new MinionType("ธีรเดช", 100, 20));
-        gs.registerMinionType(new MinionType("คฑาวุธ", 100, 15));
-        gs.registerMinionType(new MinionType("ทศพล", 100, 20));
-        gs.registerMinionType(new MinionType("วัชราภรณ์", 100, 15));
-        gs.registerMinionType(new MinionType("กมลเนตร", 100, 20));
-
-
-        gameRooms.put(roomId, gs);
-        System.out.println("Room Created and GameState Initialized: " + roomId);
+        try {
+            if (req.getRoomId() == null || req.getRoomId().isBlank())
+                throw new GameRuleException("Room code is empty.");
+            GameRoom room = new GameRoom(req.getRoomId(), GameRoom.parseMode(req.getMode()));
+            // รหัสห้องซ้ำ: ห้ามทับห้องเดิม (อาจกำลังเล่นอยู่) ให้หน้าเว็บที่กำลังสร้างห้องสุ่มรหัสใหม่
+            if (!rooms.putIfAbsent(req.getRoomId(), room)) {
+                send(req.getRoomId(), new GameResponse("ROOM_TAKEN"));
+                return;
+            }
+            send(req.getRoomId(), new GameResponse("ROOM_CREATED"));
+        } catch (GameRuleException e) {
+            sendError(req.getRoomId(), 1, e.getMessage());
+        }
     }
 
     @MessageMapping("/join-room")
     public void joinRoom(RoomRequest req) {
         String id = req.getRoomId();
-        if (rooms.containsKey(id)) {
-            rooms.put(id, 2);
-            messagingTemplate.convertAndSend("/topic/room/" + id, new GameResponse("START_SETUP"));
-        } else {
-            messagingTemplate.convertAndSend("/topic/room/" + id, new GameResponse("INVALID_CODE"));
+        GameRoom room = rooms.get(id);
+        if (room == null) {
+            send(id, new GameResponse("INVALID_CODE"));
+            return;
         }
+        synchronized (room) {
+            if (room.getMode() != GameRoom.Mode.DUEL || room.isGuestJoined()) {
+                send(id, new GameResponse("ROOM_FULL"));
+                return;
+            }
+            room.setGuestJoined(true);
+        }
+        send(id, new GameResponse("START_SETUP"));
     }
 
-    @MessageMapping("/setup-step")
-    public void handleSetupStep(Map<String, Object> payload) {
-        String roomId = String.valueOf(payload.get("roomId"));
-        messagingTemplate.convertAndSend("/topic/room/" + roomId, (Object) payload);
-    }
+    /** ผู้เล่น 1 ส่งชนิดมินเนี่ยน (ชื่อ, defense, กลยุทธ์) */
+    @MessageMapping("/setup-kinds")
+    public void setupKinds(SetupRequest req) {
+        GameRoom room = rooms.get(req.roomId());
+        if (room == null) return;
+        synchronized (room) {
+            try {
+                if (room.getGame() != null) throw new GameRuleException("The match has already started.");
+                if (req.player() != 1) throw new GameRuleException("Only Player 1 sets up the minion kinds.");
+                List<KindDTO> kinds = GameRoom.validateKinds(req.kinds());
 
-    @MessageMapping("/end-turn")
-    public void handleEndTurn(Map<String, Object> payload) {
-        String roomId = (String) payload.get("roomId");
-        int senderId = (int) payload.get("player");
-
-        GameState gs = gameRooms.get(roomId);
-
-        if (gs != null) {
-            if (gs.getCurrentPlayer() == gs.getPlayer2()) {
-
-                // 🚨 1. รันของ Player 1 ก่อน
-                gs.executePlayerMinions(gs.getPlayer1());
-
-                // 🚨 2. รันของ Player 2 ตาม
-                gs.executePlayerMinions(gs.getPlayer2());
-
-                // 3. สลับเทิร์น (จะวนกลับไป P1 และนับ Turn++)
-                gs.nextTurn();
-
-                broadcastGameState(roomId, gs, "Round Finished! Both sides moved.");
-            } else {
-                // ถ้า Player 1 กดจบ แค่สลับไปเทิร์น Player 2 (ยังไม่ต้องรัน Strategy)
-                gs.nextTurn();
-                broadcastGameState(roomId, gs, "Player 1 finished. Waiting for Player 2.");
+                if (room.getMode() == GameRoom.Mode.DUEL) {
+                    if (!room.isGuestJoined()) throw new GameRuleException("Wait for Player 2 to join.");
+                    room.setProposedKinds(kinds);
+                    send(room.getId(), KindsProposedResponse.of(kinds));
+                } else {
+                    startMatch(room, kinds);
+                }
+            } catch (GameRuleException e) {
+                sendError(room.getId(), req.player(), e.getMessage());
             }
         }
     }
+
+    /** duel: ผู้เล่น 2 ยืนยันชนิดที่ผู้เล่น 1 เสนอ แล้วเริ่มเกม */
+    @MessageMapping("/confirm-setup")
+    public void confirmSetup(ActionRequest req) {
+        GameRoom room = rooms.get(req.roomId());
+        if (room == null) return;
+        synchronized (room) {
+            try {
+                if (room.getGame() != null) throw new GameRuleException("The match has already started.");
+                if (req.player() != 2) throw new GameRuleException("Only Player 2 confirms the setup.");
+                if (room.getProposedKinds() == null) throw new GameRuleException("Player 1 has not sent the minion kinds yet.");
+                startMatch(room, room.getProposedKinds());
+            } catch (GameRuleException e) {
+                sendError(room.getId(), req.player(), e.getMessage());
+            }
+        }
+    }
+
+    private void startMatch(GameRoom room, List<KindDTO> kinds) {
+        GameState gs = room.startGame(config, kinds);
+        send(room.getId(), GameStateResponse.of(gs, "START_MATCH",
+                "Match started! Setup: each player places one free minion."));
+        scheduleBotIfNeeded(room);
+    }
+
+    // ===================== บอท (solitaire / auto) =====================
+
+    /** ถ้าตอนนี้เป็นเทิร์นของบอท ให้ตั้งเวลาเล่น 1 เทิร์น (เรียกภายใต้ lock ของห้อง) */
+    private void scheduleBotIfNeeded(GameRoom room) {
+        GameState gs = room.getGame();
+        if (gs == null || gs.isOver() || room.isBotTurnScheduled()) return;
+        if (!room.isBot(gs.numberOf(gs.getCurrentPlayer()))) return;
+        room.setBotTurnScheduled(true);
+        botExecutor.schedule(() -> runBotTurn(room), botDelayMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void runBotTurn(GameRoom room) {
+        synchronized (room) {
+            room.setBotTurnScheduled(false);
+            GameState gs = room.getGame();
+            if (gs == null || gs.isOver() || !room.isBot(gs.numberOf(gs.getCurrentPlayer()))) return;
+            try {
+                String message = Bot.playTurn(gs, gs.getCurrentPlayer(), room.getRandom());
+                send(room.getId(), GameStateResponse.of(gs, "UPDATE_STATE", message));
+            } catch (RuntimeException e) {
+                // ไม่ควรเกิด (บอทเช็กกติกาก่อนทำ) ถ้าเกิดให้หยุดบอทของห้องนี้ ไม่ให้วนซ้ำ
+                // และแจ้งหน้าเว็บ ไม่ให้ผู้เล่นเห็นเกมค้างเฉยๆ
+                int botNum = gs.numberOf(gs.getCurrentPlayer());
+                System.out.println("⚠️ Bot turn failed in room " + room.getId() + ": " + e.getMessage());
+                sendError(room.getId(), botNum, "The bot (Player " + botNum + ") could not play its turn: "
+                        + e.getMessage() + " The bot has stopped.");
+                return;
+            }
+            scheduleBotIfNeeded(room);
+        }
+    }
+
+    // ===================== ระหว่างเกม =====================
 
     @MessageMapping("/spawn-minion")
-    public void handleSpawn(Map<String, Object> payload) {
-        String roomId = (String) payload.get("roomId");
-        int playerNum = (int) payload.get("player");
-        String typeName = (String) payload.get("typeName");
-
-        // ดึงค่า hp กับ damage ที่เว็บส่งมา (ถ้าไม่ได้ส่งมา ให้เลือด 100 ดาเมจ 15)
-        int hp = payload.containsKey("hp") ? (int) payload.get("hp") : 100;
-        int damage = payload.containsKey("damage") ? (int) payload.get("damage") : 15;
-        int cost = payload.containsKey("cost") ? (int) payload.get("cost") : 0;
-
-        int r = (int) payload.get("r");
-        int c = (int) payload.get("c");
-
-        GameState gs = gameRooms.get(roomId);
-        if (gs != null) {
-            Player player = (playerNum == 1) ? gs.getPlayer1() : gs.getPlayer2();
-            player.addBudget(-cost);
-            // เรียกใช้ spawnMinion ตัวใหม่ที่เราเพิ่งแก้ไป
-            Minion minion = gs.spawnMinion(player, typeName, hp, damage, r, c);
-
-            if (minion != null) {
-                String strategy = (String) payload.get("strategy");
-                if(strategy != null) {
-                    minion.setStrategy(strategy);
-                }
-                // สั่งให้หน้าเว็บวาดรูปใหม่ทันที
-                broadcastGameState(roomId, gs, "Player " + playerNum + " วาง " + typeName);
-            }
-        }
+    public void handleSpawn(ActionRequest req) {
+        act(req, gs -> {
+            gs.spawn(gs.playerByNumber(req.player()), req.typeName(), requireInt(req.r()), requireInt(req.c()));
+            return "Player " + req.player() + " spawned " + req.typeName()
+                    + " at (" + (req.r() + 1) + ", " + (req.c() + 1) + ")";
+        });
     }
 
     @MessageMapping("/buy-hex")
-    public void handleBuyHex(Map<String, Object> payload) {
-        // ... ดึง roomId, player, r, c ออกมา ...
-        String roomId = (String) payload.get("roomId");
-        int playerNum = (int) payload.get("player");
-        int r = (int) payload.get("r");
-        int c = (int) payload.get("c");
-        GameState gs = gameRooms.get(roomId);
-        // ต้องมีบรรทัดนี้เพื่อหักเงินจริงๆ ในระบบ
-        if (gs != null) {
-            Player player = (playerNum == 1) ? gs.getPlayer1() : gs.getPlayer2();
-            player.addBudget(-50);
-            // ... แล้วสั่งเซฟว่าช่องนี้เป็นของใคร ...
-            broadcastGameState(roomId, gs, "อัปเดตของจริงแล้วเว้ย!");
+    public void handleBuyHex(ActionRequest req) {
+        act(req, gs -> {
+            gs.buyHex(gs.playerByNumber(req.player()), requireInt(req.r()), requireInt(req.c()));
+            return "Player " + req.player() + " bought hex (" + (req.r() + 1) + ", " + (req.c() + 1) + ")";
+        });
+    }
+
+    @MessageMapping("/end-turn")
+    public void handleEndTurn(ActionRequest req) {
+        act(req, gs -> {
+            gs.endTurn(gs.playerByNumber(req.player()));
+            if (gs.isOver()) return "Game over: " + gs.getEndReason();
+            return "Player " + req.player() + " ended the turn. Player "
+                    + gs.numberOf(gs.getCurrentPlayer()) + "'s turn.";
+        });
+    }
+
+    /** รันคำสั่งของผู้เล่นกับ GameState ของห้อง แล้วส่งสถานะใหม่ (หรือ ERROR) */
+    private void act(ActionRequest req, java.util.function.Function<GameState, String> action) {
+        GameRoom room = rooms.get(req.roomId());
+        if (room == null) return;
+        synchronized (room) {
+            GameState gs = room.getGame();
+            try {
+                if (gs == null) throw new GameRuleException("The match has not started yet.");
+                if (room.isBot(req.player())) throw new GameRuleException("Player " + req.player() + " is controlled by the bot.");
+                String message = action.apply(gs);
+                send(room.getId(), GameStateResponse.of(gs, "UPDATE_STATE", message));
+                scheduleBotIfNeeded(room);
+            } catch (GameRuleException e) {
+                sendError(room.getId(), req.player(), e.getMessage());
+            }
         }
     }
 
+    // ===================== ตัวช่วย =====================
 
-    @MessageMapping("/move-player")
-    public void handleMove(MoveDTO move) {
-        messagingTemplate.convertAndSend("/topic/room/" + move.getRoomId(), move);
+    private void send(String roomId, Object payload) {
+        messagingTemplate.convertAndSend("/topic/room/" + roomId, payload);
+    }
+
+    /** แจ้งว่าผู้เล่นคนนี้ทำผิดกติกา (หน้าเว็บแสดงเฉพาะคนที่ทำ) */
+    private void sendError(String roomId, int playerNum, String message) {
+        send(roomId, ErrorResponse.of(playerNum, message));
+    }
+
+    private static int requireInt(Integer v) {
+        if (v == null) throw new GameRuleException("Choose a hex first.");
+        return v;
     }
 }

@@ -3,9 +3,13 @@ package com.example.kombat.language.ast;
 import com.example.kombat.language.evaluator.Evaluator;
 
 public class NumberNode implements Node {
+    private final long value;
 
-    int v;
-    public NumberNode(int x){v=x;}
+    public NumberNode(long value) {
+        this.value = value;
+    }
 
-    public int eval(Evaluator e){ return v; }
+    public long eval(Evaluator e) {
+        return value;
+    }
 }

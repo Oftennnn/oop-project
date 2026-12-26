@@ -2,364 +2,426 @@ package com.example.kombat.engine;
 
 import com.example.kombat.language.ast.Node;
 import com.example.kombat.language.evaluator.Evaluator;
-import com.example.kombat.language.parser.Parser;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * สถานะเกมทั้งหมด และเป็นผู้ตัดสินกติกาเพียงคนเดียว (หน้าเว็บแค่ส่งคำขอมา)
+ *
+ * ลำดับตามสเปค:
+ * SETUP   : ผู้เล่น 1 แล้วผู้เล่น 2 วางมินเนี่ยนฟรีคนละ 1 ตัวในพื้นที่ของตัวเอง
+ * PLAYING : แต่ละเทิร์นของผู้เล่น
+ *           1) ได้ turn_budget แล้วคิดดอกเบี้ย แล้วตัดส่วนเกิน max_budget
+ *           2) ซื้อ hex ได้ 1 ช่อง (ต้องก่อน spawn และติดกับพื้นที่ spawn เดิม)
+ *           3) spawn ได้ 1 ตัว
+ *           4) จบเทิร์น: มินเนี่ยนของผู้เล่นคนนั้นรันกลยุทธ์ จากเก่าสุด -> ใหม่สุด
+ * OVER    : มีผู้ชนะ/เสมอแล้ว
+ */
 public class GameState {
 
-    private  Board board;
+    public enum Phase { SETUP, PLAYING, OVER }
 
-    private  Player player1;
-    private  Player player2;
+    private final Board board;
+    private final Player player1;
+    private final Player player2;
+    private final GameConfig config;
+    // เรียงตามลำดับที่ตกลงกันตอน setup
+    private final Map<String, MinionType> minionTypes = new LinkedHashMap<>();
 
+    // เจ้าของพื้นที่ spawn ของแต่ละช่อง (null = ยังไม่มีใครเป็นเจ้าของ)
+    private final Player[][] spawnableOwner;
+
+    private Phase phase = Phase.SETUP;
     private Player currentPlayer;
+    private int round = 0;                   // 0 = setup, 1.. = รอบที่เล่น (P1 แล้ว P2)
 
-    private int turn;
+    private boolean boughtHexThisTurn = false;
+    private boolean spawnedThisTurn = false;
 
-    private int turnIncome;
-
-    private String roomId;
-
-    private  Map<String, MinionType> minionTypes;
-
-    private Minion currentExecutingMinion;
+    private Player winner = null;            // ใช้เมื่อ phase == OVER (null = เสมอ)
+    private String endReason = null;
 
     public GameState(GameConfig config){
-
+        this.config = config;
         board = new Board(config.getBoardSize());
+        player1 = new Player("Player1", config.getInitBudget());
+        player2 = new Player("Player2", config.getInitBudget());
+        currentPlayer = player1;
 
-        player1 = new Player("Player1",config.getInitialBudget());
-        player2 = new Player("Player2",config.getInitialBudget());
-
-        this.currentPlayer = player1;
-
-        turnIncome = config.getTurnIncome();
-
-        this.turn = 1;
-
-        minionTypes = new HashMap<>();
+        int n = config.getBoardSize();
+        spawnableOwner = new Player[n][n];
+        // พื้นที่เริ่มต้นตามรูปในสเปค (0-based): มุมซ้ายบน 5 ช่อง / มุมขวาล่าง 5 ช่อง
+        int[][] p1Zone = {{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}};
+        int[][] p2Zone = {{n - 1, n - 3}, {n - 2, n - 2}, {n - 1, n - 2}, {n - 2, n - 1}, {n - 1, n - 1}};
+        for (int[] h : p1Zone) spawnableOwner[h[0]][h[1]] = player1;
+        for (int[] h : p2Zone) spawnableOwner[h[0]][h[1]] = player2;
     }
-
 
     public void registerMinionType(MinionType type){
-
-        minionTypes.put(type.getName(),type);
+        minionTypes.put(type.getName(), type);
     }
 
-    // 🚨 1. แก้ไข spawnMinion ให้รับค่า hp, damage และสร้างตัวละครใหม่ได้เลย
-    public Minion spawnMinion(Player p, String typeName, int hp, int damage, int r, int c){
+    public Map<String, MinionType> getMinionTypes() {
+        return minionTypes;
+    }
 
-        // ลองหาดูก่อนว่ามีอาชีพนี้หรือยัง
+    // ===================== คำสั่งของผู้เล่น (เช็กกติกาทั้งหมด) =====================
+
+    /** ซื้อ hex ให้เป็นพื้นที่ spawn ของตัวเอง */
+    public void buyHex(Player p, int r, int c){
+        requireTurnOf(p);
+        if (phase != Phase.PLAYING) throw new GameRuleException("Buying hexes is not allowed during setup.");
+        if (boughtHexThisTurn) throw new GameRuleException("You can buy only one hex per turn.");
+        if (spawnedThisTurn) throw new GameRuleException("Buy a hex before spawning, not after.");
+        if (!board.isInside(r, c)) throw new GameRuleException("That hex is outside the territory.");
+        if (spawnableOwner[r][c] != null) throw new GameRuleException("That hex is already a spawn hex.");
+        if (!isAdjacentToOwnSpawnable(p, r, c)) throw new GameRuleException("The hex must be adjacent to your spawn hexes.");
+        if (p.getBudget() < config.getHexPurchaseCost()) throw new GameRuleException("Not enough budget to buy a hex.");
+
+        p.spendBudget(config.getHexPurchaseCost());
+        spawnableOwner[r][c] = p;
+        boughtHexThisTurn = true;
+    }
+
+    /**
+     * spawn มินเนี่ยน: ฟรีตอน SETUP, ระหว่างเกมเสีย spawn_cost
+     * มินเนี่ยนใช้กลยุทธ์และ defense ของชนิด (ตกลงกันตอน setup)
+     */
+    public Minion spawn(Player p, String typeName, int r, int c){
+        requireTurnOf(p);
+        if (spawnedThisTurn) throw new GameRuleException("You can spawn only one minion per turn.");
         MinionType type = minionTypes.get(typeName);
+        if (type == null) throw new GameRuleException("Unknown minion kind: " + typeName);
+        if (p.getSpawnCount() >= config.getMaxSpawns())
+            throw new GameRuleException("You reached the maximum of " + config.getMaxSpawns() + " spawns.");
+        if (!board.isInside(r, c) || spawnableOwner[r][c] != p)
+            throw new GameRuleException("You can only spawn on your own spawn hexes.");
+        if (!board.isEmpty(r, c)) throw new GameRuleException("That hex is occupied.");
 
-        // ถ้ายังไม่มี (ส่งชื่อแปลกๆ มา) ให้สร้างขึ้นมาใหม่กลางเกมเลย!
-        if (type == null) {
-            type = new MinionType(typeName, hp, damage);
-            registerMinionType(type);
-            System.out.println("🌟 ระบบลงทะเบียนอาชีพใหม่: " + typeName + " (HP:" + hp + ", DMG:" + damage + ")");
-        }
+        boolean free = (phase == Phase.SETUP);
+        if (!free && p.getBudget() < config.getSpawnCost())
+            throw new GameRuleException("Not enough budget to spawn.");
 
-        if(!board.isInside(r,c)) return null;
-        if(!board.isEmpty(r,c)) return null;
-
-        Minion m = new Minion(type, p, r, c);
-        p.addMinion(m);
-        board.place(m);
-
+        if (!free) p.spendBudget(config.getSpawnCost());
+        Minion m = placeMinion(p, typeName, r, c);
+        spawnedThisTurn = true;
         return m;
     }
 
+    /** จบเทิร์นของผู้เล่น p แล้วเริ่มเทิร์นของอีกคน */
+    public void endTurn(Player p){
+        requireTurnOf(p);
 
+        if (phase == Phase.SETUP) {
+            if (!spawnedThisTurn) throw new GameRuleException("Place your free minion before ending your setup turn.");
+            if (p == player1) {
+                switchTo(player2);
+            } else {
+                // ทั้งสองคนวางฟรีครบแล้ว เริ่มเกมจริง
+                phase = Phase.PLAYING;
+                round = 1;
+                switchTo(player1);
+                startTurn(player1);
+            }
+            return;
+        }
 
-    public void moveMinion(Minion m, Direction d){
+        // 4) มินเนี่ยนของผู้เล่นคนนี้รันกลยุทธ์
+        executePlayerMinions(p);
 
-        int nr = m.getRow() + d.dr;
-        int nc = m.getCol() + d.dc;
+        if (checkEndgame()) return;
 
-        if(board.isInside(nr,nc) && board.isEmpty(nr,nc)) {
-            // ย้ายในกระดาน
-            board.move(m, nr, nc);
-            // 🚨 ต้องมีบรรทัดนี้ เพื่อเปลี่ยนพิกัดในตัวมินเนี่ยนด้วย!
-            m.setPosition(nr, nc);
+        Player next = other(p);
+        if (next == player1) round++;
+        switchTo(next);
+        startTurn(next);
+    }
+
+    // ===================== การเริ่มเทิร์น / จบเกม =====================
+
+    /** ต้นเทิร์น: + turn_budget, + ดอกเบี้ย, ตัดส่วนเกิน max_budget */
+    private void startTurn(Player p){
+        p.incrementTurnCount();
+        p.addBudget(config.getTurnBudget());
+
+        double m = p.getBudget();
+        double ratePct = config.interestRatePct(m, p.getTurnCount()); // 0 ถ้า m < 1
+        p.addBudget(m * ratePct / 100);
+
+        if (p.getBudget() > config.getMaxBudget()) {
+            p.spendBudget(p.getBudget() - config.getMaxBudget());
         }
     }
 
-
-    // 🚨 ฟังก์ชันยิง/ตี (ระยะประชิด - โดนแค่ช่องที่ติดกันเท่านั้น)
-    public void executeShoot(String dir, int power) {
-        Minion attacker = this.currentExecutingMinion;
-        if (attacker == null) return;
-
-        Direction d = Direction.valueOf(dir.toUpperCase());
-        // เล็งไปที่ช่องข้างหน้า 1 ก้าว
-        int r = attacker.getRow() + d.dr;
-        int c = attacker.getCol() + d.dc;
-
-        // เช็กแค่เป้าหมายช่องเดียวพอ ไม่ต้องวนลูปทะลุกระดาน
-        if (board.isInside(r, c) && !board.isEmpty(r, c)) {
-            Minion target = board.get(r, c);
-
-            // สับหน้ามันเลย!
-            this.shoot(attacker, target, power);
-        } else {
-            // ถ้าช่องนั้นว่างเปล่า ก็คือตีลม (ฟืดดด)
-            System.out.println("💨 " + attacker.getType().getName() + " ตีลม (ไม่มีใครอยู่ในช่อง " + dir + ")");
-        }
+    private void switchTo(Player p){
+        currentPlayer = p;
+        boughtHexThisTurn = false;
+        spawnedThisTurn = false;
     }
 
-    // 🚨 2. ฟังก์ชันยิงของจริง (เปลี่ยนให้รับ int power เข้ามาด้วย)
-    public void shoot(Minion attacker, Minion target, int power) {
+    /** @return true ถ้าเกมจบแล้ว */
+    private boolean checkEndgame(){
+        boolean p1Empty = player1.getMinions().isEmpty();
+        boolean p2Empty = player2.getMinions().isEmpty();
+        if (p1Empty || p2Empty) {
+            if (p1Empty && p2Empty) finish(null, "Both players have no minions left.");
+            else if (p1Empty) finish(player2, "Player 1 has no minions left.");
+            else finish(player1, "Player 2 has no minions left.");
+            return true;
+        }
 
-        // ใช้พลังจากสคริปต์ (power) โจมตีใส่เป้าหมายตรงๆ เลย!
-        target.takeDamage(power);
+        if (player1.getTurnCount() >= config.getMaxTurns() && player2.getTurnCount() >= config.getMaxTurns()) {
+            int c1 = player1.getMinions().size(), c2 = player2.getMinions().size();
+            long hp1 = totalHp(player1), hp2 = totalHp(player2);
+            double b1 = player1.getBudget(), b2 = player2.getBudget();
+            if (c1 != c2) finish(c1 > c2 ? player1 : player2, "Turn limit reached. More minions left.");
+            else if (hp1 != hp2) finish(hp1 > hp2 ? player1 : player2, "Turn limit reached. Greater total HP.");
+            else if (b1 != b2) finish(b1 > b2 ? player1 : player2, "Turn limit reached. More budget left.");
+            else finish(null, "Turn limit reached. It's a tie.");
+            return true;
+        }
+        return false;
+    }
+
+    private void finish(Player winner, String reason){
+        phase = Phase.OVER;
+        this.winner = winner;
+        this.endReason = reason;
+    }
+
+    public long totalHp(Player p){
+        long sum = 0;
+        for (Minion m : p.getMinions()) sum += m.getHP();
+        return sum;
+    }
+
+    // ===================== ตัวช่วยกติกา =====================
+
+    private void requireTurnOf(Player p){
+        if (phase == Phase.OVER) throw new GameRuleException("The game is over.");
+        if (p != currentPlayer) throw new GameRuleException("It's not your turn.");
+    }
+
+    /** ช่อง spawn ของผู้เล่นที่ยังว่างอยู่ {row, col} */
+    public List<int[]> freeSpawnHexes(Player p){
+        List<int[]> result = new ArrayList<>();
+        int n = board.getSize();
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++)
+                if (spawnableOwner[r][c] == p && board.isEmpty(r, c)) result.add(new int[]{r, c});
+        return result;
+    }
+
+    /** ช่องที่ผู้เล่นซื้อได้ตามกติกา (ยังไม่มีเจ้าของ และติดกับพื้นที่ spawn ของตัวเอง) {row, col} */
+    public List<int[]> purchasableHexes(Player p){
+        List<int[]> result = new ArrayList<>();
+        int n = board.getSize();
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++)
+                if (spawnableOwner[r][c] == null && isAdjacentToOwnSpawnable(p, r, c)) result.add(new int[]{r, c});
+        return result;
+    }
+
+    private boolean isAdjacentToOwnSpawnable(Player p, int r, int c){
+        for (Direction d : Direction.values()) {
+            int[] n = d.step(r, c);
+            if (board.isInside(n[0], n[1]) && spawnableOwner[n[0]][n[1]] == p) return true;
+        }
+        return false;
+    }
+
+    public Player other(Player p){
+        return (p == player1) ? player2 : player1;
+    }
+
+    /** 1 หรือ 2 */
+    public int numberOf(Player p){
+        return (p == player1) ? 1 : 2;
+    }
+
+    public Player playerByNumber(int n){
+        if (n == 1) return player1;
+        if (n == 2) return player2;
+        throw new GameRuleException("Unknown player " + n);
+    }
+
+    /** เจ้าของพื้นที่ spawn ของช่อง (null = ไม่มี) */
+    public Player getSpawnableOwner(int r, int c){
+        return spawnableOwner[r][c];
+    }
+
+    /**
+     * วางมินเนี่ยนลงกระดานตรงๆ โดยไม่เช็กกติกาเทิร์น/เงิน/พื้นที่
+     * ใช้ภายในและในเทส (ผู้เล่นต้องใช้ spawn())
+     */
+    public Minion placeMinion(Player p, String typeName, int r, int c){
+        MinionType type = minionTypes.get(typeName);
+        if (type == null) throw new IllegalArgumentException("Unknown minion kind: " + typeName);
+        if (!board.isInside(r, c) || !board.isEmpty(r, c))
+            throw new IllegalArgumentException("Cannot place at (" + r + "," + c + ")");
+
+        Minion m = new Minion(type, p, config.getInitHp(), r, c);
+        p.addMinion(m);
+        p.incrementSpawnCount();
+        board.place(m);
+        return m;
+    }
+
+    // ===================== คำสั่ง action ของกลยุทธ์ =====================
+
+    /**
+     * move: เสีย 1 เสมอ (แม้เดินไม่ได้ เพราะมีคนขวางหรือออกนอกกระดาน = no-op)
+     * @return false ถ้างบไม่พอ (ผู้เรียกต้องจบการประเมินของเทิร์นนี้)
+     */
+    public boolean move(Minion m, Direction d){
+        Player owner = m.getOwner();
+        if (owner.getBudget() < 1) return false;
+        owner.spendBudget(1);
+
+        int[] to = d.step(m.getRow(), m.getCol());
+        if (board.isInside(to[0], to[1]) && board.isEmpty(to[0], to[1])) {
+            board.move(m, to[0], to[1]);
+        }
+        return true;
+    }
+
+    /**
+     * shoot: ค่าใช้จ่ายรวม x + 1 (x = expenditure)
+     * - งบไม่พอ => no-op (การประเมินทำต่อได้)
+     * - ช่องว่าง => จ่ายเงินแต่ไม่มีผล
+     * - มีมินเนี่ยน (ของใครก็ได้ รวมของตัวเอง) => HP = max(0, h - max(1, x - d)); HP < 1 ตายทันที
+     * expenditure ติดลบถือว่าใช้ไม่ได้ => no-op
+     */
+    public void shoot(Minion attacker, Direction d, long x){
+        if (x < 0) return;
+        Player owner = attacker.getOwner();
+        double totalCost = (double) x + 1;
+        if (owner.getBudget() < totalCost) return;
+        owner.spendBudget(totalCost);
+
+        int[] at = d.step(attacker.getRow(), attacker.getCol());
+        if (!board.isInside(at[0], at[1]) || board.isEmpty(at[0], at[1])) return;
+
+        Minion target = board.get(at[0], at[1]);
+        long damage = Math.max(1, x - target.getDefense());
+        long newHp = Math.max(0, target.getHP() - damage);
+        target.setHP(newHp);
 
         if (target.isDead()) {
             board.remove(target);
             target.getOwner().removeMinion(target);
-            System.out.println("💀 " + target.getType().getName() + " ถูกยิงตายแล้ว!");
         }
     }
-    private int calculateDirectionTo(Minion from, Minion to) {
-        int fr = from.getRow();
-        int fc = from.getCol();
-        int tr = to.getRow();
-        int tc = to.getCol();
 
-        int dr = tr - fr;
-        int dc = tc - fc;
+    // ===================== Information expressions =====================
 
-        // 1. ทิศทางตรง (Vertical)
-        if (dc == 0) {
-            return (dr < 0) ? 1 : 4; // 1: Up, 4: Down
-        }
+    /** opponent: ศัตรูที่ใกล้ที่สุดบน 6 แนวตรง => ระยะ*10 + ทิศ, เสมอกันเลือกค่าน้อยสุด, ไม่เจอ = 0 */
+    public long opponent(Minion m){
+        return closestOnLines(m, false);
+    }
 
-        // 2. ทิศทางเฉียง (Diagonals)
-        // ต้องเช็คว่าคอลัมน์ต้นทางเป็นเลขคี่ (Odd) หรือเลขคู่ (Even) เพราะการเลื่อนของ Row จะต่างกัน
-        boolean isOddCol = (fc % 2 != 0);
+    /** ally: เหมือน opponent แต่หาพวกเดียวกัน (ไม่นับตัวเอง) */
+    public long ally(Minion m){
+        return closestOnLines(m, true);
+    }
 
-        if (dc > 0) { // ไปทางขวา (Right)
-            if (isOddCol) {
-                // คอลัมน์คี่: Up-Right คือ dr=0, Down-Right คือ dr=+1
-                return (dr <= 0) ? 2 : 3;
-            } else {
-                // คอลัมน์คู่: Up-Right คือ dr=-1, Down-Right คือ dr=0
-                return (dr < 0) ? 2 : 3;
-            }
-        } else { // dc < 0 ไปทางซ้าย (Left)
-            if (isOddCol) {
-                // คอลัมน์คี่: Up-Left คือ dr=0, Down-Left คือ dr=+1
-                return (dr <= 0) ? 6 : 5;
-            } else {
-                // คอลัมน์คู่: Up-Left คือ dr=-1, Down-Left คือ dr=0
-                return (dr < 0) ? 6 : 5;
+    private long closestOnLines(Minion m, boolean wantAlly){
+        long best = 0;
+        for (Direction d : Direction.values()) {
+            int r = m.getRow(), c = m.getCol();
+            for (int dist = 1; ; dist++) {
+                int[] next = d.step(r, c);
+                r = next[0];
+                c = next[1];
+                if (!board.isInside(r, c)) break;
+                if (board.isEmpty(r, c)) continue;
+                Minion other = board.get(r, c);
+                boolean isAlly = other.getOwner() == m.getOwner();
+                if (isAlly == wantAlly) {
+                    long value = dist * 10L + d.number;
+                    if (best == 0 || value < best) best = value;
+                    break; // ตัวที่ใกล้ที่สุดในแนวนี้แล้ว
+                }
             }
         }
+        return best;
     }
-    // ใน GameState.java เมธอดที่หาศัตรู
-    public int getOpponentDist() {
-        Minion m = this.currentExecutingMinion;
-        if (m == null) return 0;
 
-        Player enemy = (m.getOwner() == player1) ? player2 : player1;
+    /**
+     * nearby <dir>: มินเนี่ยนตัวแรกในทิศนั้น
+     * ศัตรู => 100x + 10y + z (x = จำนวนหลัก HP, y = จำนวนหลัก defense, z = ระยะ)
+     * พวกเดียวกัน => ค่าติดลบของสูตรเดียวกัน, ไม่เจอ => 0
+     */
+    public long nearby(Minion m, Direction d){
+        int r = m.getRow(), c = m.getCol();
+        for (int dist = 1; ; dist++) {
+            int[] next = d.step(r, c);
+            r = next[0];
+            c = next[1];
+            if (!board.isInside(r, c)) return 0;
+            if (board.isEmpty(r, c)) continue;
 
-        int bestDist = Integer.MAX_VALUE;
-        Minion closestEnemy = null;
-
-        // 1. หาศัตรูที่ใกล้ที่สุดก่อน
-        for (Minion e : enemy.getMinions()) {
-            if (e.isDead()) continue;
-            int d = Math.abs(m.getRow() - e.getRow()) + Math.abs(m.getCol() - e.getCol());
-            if (d < bestDist) {
-                bestDist = d;
-                closestEnemy = e;
-            }
+            Minion other = board.get(r, c);
+            long value = 100L * digits(other.getHP()) + 10L * digits(other.getDefense()) + dist;
+            return (other.getOwner() == m.getOwner()) ? -value : value;
         }
-
-        if (closestEnemy == null) return 0;
-
-        // 2. คำนวณว่าศัตรูคนนั้นอยู่ทิศไหน (1=UP, 2=UPRIGHT, 3=DOWNRIGHT, 4=DOWN, 5=DOWNLEFT, 6=UPLEFT)
-        int bestDir = calculateDirectionTo(m, closestEnemy);
-
-        // 🚨 3. ตรงนี้แหละสำคัญ! รวมร่างระยะทางกับทิศทางเข้าด้วยกัน
-        // เช่น ระยะ 1 ทิศ 5 -> (1 * 10) + 5 = 15
-        return (bestDist * 10) + bestDir;
-    }
-    // 🚨 1. ฟังก์ชันคำนวณหาระยะเพื่อนที่ใกล้ที่สุด (ไม่นับตัวเอง)
-    // 🚨 1. ฟังก์ชันหาเพื่อนที่ใกล้ที่สุด (อัปเกรดให้คืนค่า ระยะทาง + ทิศทาง)
-    public int getAllyDist(Minion m) {
-        Player allyPlayer = m.getOwner();
-
-        int bestDist = Integer.MAX_VALUE;
-        Minion closestAlly = null;
-
-        for (Minion ally : allyPlayer.getMinions()) {
-            // ข้ามตัวเอง (ไม่งั้นระยะจะเป็น 0)
-            if (ally == m) continue;
-            // ข้ามเพื่อนที่ตายไปแล้ว
-            if (ally.isDead()) continue;
-
-            // คำนวณระยะทาง
-            int d = Math.abs(m.getRow() - ally.getRow()) + Math.abs(m.getCol() - ally.getCol());
-            if (d < bestDist) {
-                bestDist = d;
-                closestAlly = ally; // จดจำว่าใครคือเพื่อนที่ใกล้ที่สุด
-            }
-        }
-
-        // 🚨 ถ้าไม่มีเพื่อนเหลือเลย (ยืนโดดเดี่ยว) ให้คืนค่า 0
-        // (เพื่อให้ในสคริปต์ if (ally) กลายเป็น false ไปเลย)
-        if (closestAlly == null) {
-            return 0;
-        }
-
-        // คำนวณทิศทางหันไปหาเพื่อน (ใช้ฟังก์ชันเดียวกับของศัตรู)
-        int bestDir = calculateDirectionTo(m, closestAlly);
-
-        // รวมร่าง: ระยะทางอยู่หลักสิบ ทิศทางอยู่หลักหน่วย (เช่น ระยะ 2 ทิศ 3 = 23)
-        return (bestDist * 10) + bestDir;
     }
 
-    // 🚨 2. ฟังก์ชัน Helper สำหรับ InfoNode เรียกใช้
-    public int getAllyDist() {
-        Minion m = this.currentExecutingMinion;
-        if (m == null) return 0;
-        return getAllyDist(m);
+    private static int digits(long v){
+        return Long.toString(Math.abs(v)).length();
     }
 
-    // 🚨 2. ฟังก์ชัน Helper สำหรับให้สคริปต์ (InfoNode) เรียกใช้
+    // ===================== ค่าที่สคริปต์อ่านได้ =====================
 
-
-    public int nearby(Minion m, Direction d){
-
-        int r = m.getRow()+d.dr;
-        int c = m.getCol()+d.dc;
-
-        if(!board.isInside(r,c)) return -1;
-
-        if(board.isEmpty(r,c)) return 0;
-
-        Minion other = board.get(r,c);
-
-        if(other.getOwner()==m.getOwner())
-            return 1;
-
-        return 2;
+    /** อัตราดอกเบี้ย % ของผู้เล่น ณ ตอนนี้ (ตัวแปร Int) */
+    public double interestRatePct(Player p){
+        return config.interestRatePct(p.getBudget(), p.getTurnCount());
     }
 
-    public void nextTurn(){
-
-            this.currentPlayer = (this.currentPlayer == player1) ? player2 : player1;
-            if (this.currentPlayer == player1) {
-                this.turn++;
-                applyIncome(player1);
-                applyIncome(player2);
-            }
-        System.out.println("🏁 === เริ่มรอบที่ " + this.turn + " ===");
-
-        // 🚨 3. คิดดอกเบี้ยจาก "เงินที่เหลืออยู่" และแจกให้ทั้ง 2 คนพร้อมกัน!
-
-
-    }
-    // 🚨 เพิ่มฟังก์ชันผู้ช่วยตัวนี้เข้าไปใกล้ๆ กันครับ
-    private void applyIncome(Player p) {
-        // สมมติว่าดอกเบี้ยคือ 5% (เอาไปปรับแก้ตามสูตรใน GameConfig ของคุณได้เลย)
-        // int interest = GameConfig.calculateInterest(p.getBudget());
-        int interest = (p.getBudget() * 5) / 100; // ตัวอย่างดอกเบี้ย 5%
-
-        // สมมติว่าเงินเดือนต่อรอบ (Turn Income) คือ 100
-        int income = GameConfig.TURN_INCOME; // เปลี่ยนเป็น GameConfig.TURN_INCOME ได้ครับ
-
-        int totalGive = income + interest;
-        p.addBudget(totalGive);
-
-        System.out.println("💰 " + p.getName() + " รับเงินเดือน: " + income + " + ดอกเบี้ย " + interest + " (เงินคงเหลือ: " + p.getBudget() + ")");
+    /** จำนวนที่ยัง spawn ได้ (ตัวแปร SpawnsLeft) */
+    public long spawnsLeft(Player p){
+        return Math.max(0, config.getMaxSpawns() - p.getSpawnCount());
     }
 
-    public  Player getPlayer1(){
-        return player1;
-    }
+    // ===================== การรันกลยุทธ์ =====================
 
-    public  Player getPlayer2(){
-        return player2;
-    }
-
-    public Player getCurrentPlayer() {
-        return currentPlayer;
-    }
-    public int getTurn() {return turn;}
-
-    public Board getBoard(){
-        return board;
-    }
-    public Minion getCurrentMinion(){
-
-        return currentExecutingMinion;
-    }
-    // ใน GameState.java
+    /** รันกลยุทธ์ของมินเนี่ยนทุกตัวของผู้เล่น จากเก่าสุด -> ใหม่สุด */
     public void executePlayerMinions(Player p) {
-        System.out.println("=== 🚀 เริ่มรัน Strategy ของ " + p.getName() + " (คิว: เก่า -> ใหม่) ===");
-
-        // 🚨 ทริคสำคัญ: ก๊อปปี้รายชื่อมินเนี่ยนมาไว้ใน List ใหม่ก่อนรัน
-        // เพื่อป้องกันบั๊ก ConcurrentModificationException เวลาตัวละครตีกันตายแล้วโดนลบออกกลางคัน
+        // ก๊อปปี้รายชื่อก่อนรัน กัน ConcurrentModificationException เวลามีตัวตายกลางคัน
         List<Minion> queue = new ArrayList<>(p.getMinions());
 
-        for (int i = 0; i < queue.size(); i++) {
-            Minion m = queue.get(i);
+        for (Minion m : queue) {
+            // ตัวนี้โดนตัวก่อนหน้ายิงตายไปแล้ว ข้าม
+            if (m.isDead() || !p.getMinions().contains(m)) continue;
 
-            // ถ้าตัวนี้โดนตัวก่อนหน้าตีตายไปแล้ว ก็ข้ามไปเลยไม่ต้องรัน
-            if (m.isDead()) {
-                System.out.println("   💀 ตัวที่ " + (i+1) + " ตายไปแล้ว ข้ามคิว!");
-                continue;
+            Node program;
+            try {
+                program = m.getProgram();
+            } catch (RuntimeException e) {
+                continue; // กลยุทธ์เสีย (ไม่ควรเกิด เพราะเช็กตอน spawn แล้ว)
             }
+            if (program == null) continue;
 
-            String script = m.getStrategy();
-            System.out.println("📜 คิวที่ " + (i+1) + " (พิกัด " + m.getRow() + "," + m.getCol() + ") กำลังรัน...");
-
-            if (script != null && !script.trim().isEmpty()) {
-                try {
-                    // เซตให้ระบบรู้ว่าใครกำลังทำงานอยู่
-                    this.currentExecutingMinion = m;
-
-                    // แปลงและรันสคริปต์
-                    Parser parser = new Parser(script);
-                    Node root = parser.parseStrategy();
-                    Evaluator eval = new Evaluator(this);
-
-                    root.eval(eval);
-
-                    System.out.println("   ✅ รันจบ! พิกัดล่าสุด: (" + m.getRow() + "," + m.getCol() + ")");
-                } catch (Exception e) {
-                    System.out.println("   ❌ สคริปต์พัง! สาเหตุ: " + e.getMessage());
-                }
-            } else {
-                System.out.println("   ⚠️ ไม่มีสคริปต์ ยืนเอ๋อต่อไป");
-            }
+            new Evaluator(this, m).run(program);
         }
-
-        // รันครบทุกตัวแล้วก็เคลียร์สถานะ
-        this.currentExecutingMinion = null;
-        System.out.println("=== จบคิวของ " + p.getName() + " ===\n");
     }
 
-    public int getBudget(){
+    // ===================== getters =====================
 
-        return currentPlayer.getBudget();
-    }
-
-
-    public int nearby(String dir){
-
-        if(currentPlayer.getMinions().isEmpty())
-            return -1;
-
-        Minion m = currentPlayer.getMinions().get(0);
-
-        Direction d = Direction.valueOf(dir.toUpperCase());
-
-        return nearby(m,d);
-    }
+    public GameConfig getConfig(){ return config; }
+    public Player getPlayer1(){ return player1; }
+    public Player getPlayer2(){ return player2; }
+    public Player getCurrentPlayer(){ return currentPlayer; }
+    public Board getBoard(){ return board; }
+    public Phase getPhase(){ return phase; }
+    public int getRound(){ return round; }
+    public boolean hasBoughtHexThisTurn(){ return boughtHexThisTurn; }
+    public boolean hasSpawnedThisTurn(){ return spawnedThisTurn; }
+    public boolean isOver(){ return phase == Phase.OVER; }
+    /** ผู้ชนะ (null = เสมอ หรือเกมยังไม่จบ) */
+    public Player getWinner(){ return winner; }
+    public String getEndReason(){ return endReason; }
 }

@@ -1,0 +1,89 @@
+# strat1.txt : "Sample minion strategy" from the spec, corrected
+#
+# Directions: 1 up, 2 upright, 3 downright, 4 down, 5 downleft, 6 upleft
+# if/while: positive = true, zero or negative = false
+#
+# What was fixed (marked FIX below):
+#  FIX 1 (syntax) "move right" does not exist; the hex board has no right.
+#  FIX 2 (syntax) "else if (...) move up" was missing "then".
+#  FIX 3 (logic)  "opponent afar" moved one direction off
+#                 (e.g. opponent at direction 6 = upleft, but it moved downleft).
+#                 Now it uses the same order as the shooting part:
+#                 6 upleft, 5 downleft, 4 down, 3 downright, 2 upright, 1 up.
+#  FIX 4 (logic)  shot cost was 10 ^ (nearby % 100 + 1). nearby % 100 = 10y + z,
+#                 so an adjacent minion with a 1-digit defense cost 10^12:
+#                 never affordable, the minion never shot.
+#                 Now cost = 10^x + 10^y (x = digits of HP, y = digits of defense),
+#                 which is always more than HP + defense, so one shot kills.
+#  FIX 5 (logic)  m only counted random moves, so chasing an opponent or a
+#                 blocked move (still costs 1) could repeat until the budget
+#                 dropped to 100. Now every action counts: at most 3 per turn,
+#                 and if the shot is too expensive the minion stops (done).
+
+t = t + 1  # keeping track of the turn number
+m = 0  # number of actions this turn (FIX 5)
+while (3 - m) {  # made less than 3 actions
+  if (Budget - 100) then {} else done  # too poor to do anything else
+  opponentLoc = opponent
+  if (opponentLoc / 10 - 1)
+  then {  # opponent afar: step towards it (FIX 3)
+    if (opponentLoc % 10 - 5) then move upleft
+    else if (opponentLoc % 10 - 4) then move downleft
+    else if (opponentLoc % 10 - 3) then move down
+    else if (opponentLoc % 10 - 2) then move downright  # FIX 1: was "move right"
+    else if (opponentLoc % 10 - 1) then move upright
+    else move up
+    m = m + 1
+  }
+  else if (opponentLoc)
+  then {  # opponent adjacent to this minion: shoot it (FIX 4)
+    if (opponentLoc % 10 - 5) then {
+      n = nearby upleft
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot upleft cost else done
+    }
+    else if (opponentLoc % 10 - 4) then {
+      n = nearby downleft
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot downleft cost else done
+    }
+    else if (opponentLoc % 10 - 3) then {
+      n = nearby down
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot down cost else done
+    }
+    else if (opponentLoc % 10 - 2) then {
+      n = nearby downright
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot downright cost else done
+    }
+    else if (opponentLoc % 10 - 1) then {
+      n = nearby upright
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot upright cost else done
+    }
+    else {
+      n = nearby up
+      cost = 10 ^ (n / 100) + 10 ^ (n / 10 % 10)
+      if (Budget - cost) then shoot up cost else done
+    }
+    m = m + 1
+  }
+  else {  # no visible opponent; move in a random direction
+    try = 0  # keep track of number of attempts
+    while (3 - try) {  # no more than 3 attempts
+      success = 1
+      dir = random % 6
+      # (nearby <dir> % 10 + 1) ^ 2 is positive if adjacent cell in <dir> has no ally
+      if ((dir - 4) * (nearby upleft % 10 + 1) ^ 2) then move upleft
+      else if ((dir - 3) * (nearby downleft % 10 + 1) ^ 2) then move downleft
+      else if ((dir - 2) * (nearby down % 10 + 1) ^ 2) then move down
+      else if ((dir - 1) * (nearby downright % 10 + 1) ^ 2) then move downright
+      else if (dir * (nearby upright % 10 + 1) ^ 2) then move upright
+      else if ((nearby up % 10 + 1) ^ 2) then move up  # FIX 2: "then" was missing
+      else success = 0
+      if (success) then try = 3 else try = try + 1
+    }
+    m = m + 1
+  }
+}  # end while

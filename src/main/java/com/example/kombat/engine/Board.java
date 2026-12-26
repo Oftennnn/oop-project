@@ -11,6 +11,10 @@ public class Board {
         grid = new Minion[size][size];
     }
 
+    public int getSize(){
+        return size;
+    }
+
     public boolean isInside(int r,int c){
 
         return r>=0 && r<size && c>=0 && c<size;

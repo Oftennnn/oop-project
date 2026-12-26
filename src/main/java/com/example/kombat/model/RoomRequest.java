@@ -1,10 +1,9 @@
 package com.example.kombat.model;
 import lombok.Data;
-import lombok.Getter;
 
+/** /app/create-room และ /app/join-room : mode = duel | solitaire | auto (ใช้ตอนสร้างห้อง) */
 @Data
-@Getter
 public class RoomRequest {
     private String roomId;
-    private int playerId;
+    private String mode;
 }
