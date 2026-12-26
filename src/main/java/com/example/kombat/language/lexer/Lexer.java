@@ -20,15 +20,6 @@ public class Lexer {
         return input.charAt(pos);
     }
 
-    public TokenType peekTokenType() {
-        int savePos = pos;
-        int saveLine = line;
-        Token t = next();
-        pos = savePos;
-        line = saveLine;
-        return t.type;
-    }
-
     private void skipWhitespaceAndComments() {
         while (pos < input.length()) {
             char c = peek();
